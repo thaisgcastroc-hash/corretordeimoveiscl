@@ -34,7 +34,8 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 - ⏳ Política de retenção automática (prazo a definir pela corretora 🔑)
 - ⏳ Confirmação de visitas na véspera e no-show
 - ✅ Login multiusuário com perfis (admin, corretora, assistente)
-- ✅ App web mobile-first instalável (PWA) e implantação em nuvem (render.yaml)
+- ✅ App web mobile-first instalável (PWA)
+- 🟡🔑 Implantação Fly.io São Paulo (`fly.toml`, DEPLOY.md, GitHub Actions): pronta; falta executar com a conta Fly
 - ⏳ Notificações push no celular quando houver ação aguardando aprovação
 - ⏳ Recuperação de senha por e-mail (hoje o administrador define uma senha provisória em Configurações → Usuários)
 
@@ -46,7 +47,7 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 - ⏳ Migrações de banco versionadas (Alembic) antes da primeira atualização em produção
 
 ## Decisões que dependem da corretora 🔑
-0. Provedor e região de hospedagem (Render nos EUA, ou provedor com região em São Paulo) e quem paga a conta
+0. Conta Fly.io (quem paga) e plano do banco: Developer para começar, Basic para operação com suporte
 1. Nome comercial, CRECI e texto de identificação do assistente
 2. Quais tipos de ação pré-autorizar no Modo 3 (padrão: responder, follow-up, aviso de imóvel compatível)
 3. Janela de horário e limites de frequência definitivos

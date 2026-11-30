@@ -60,7 +60,8 @@
 
 ## Não testado / limitações
 
-- **Publicação real no Render:** não feita (requer a conta do cliente). O `render.yaml` foi escrito conforme a especificação oficial do Blueprint e validado como YAML, mas não foi executado pelo Render.
+- **Publicação real (Fly.io ou Render):** não feita, porque requer a conta. `fly.toml` e `render.yaml` seguem a documentação oficial de cada provedor (consultada em 30/11/2026) e foram validados como TOML/YAML, mas nenhum provedor os executou. O workflow do GitHub Actions foi validado como YAML e ainda não rodou.
+- **PgBouncer:** a configuração do driver para pool em modo transação (`prepare_threshold=None`) foi testada só contra PostgreSQL direto (106 testes passando); não havia PgBouncer no ambiente.
 - **iPhone/Android reais:** testado só em emulação no Chromium. A instalação como PWA no Safari/iOS não foi verificada num aparelho.
 
 - **Docker:** o daemon não estava disponível no ambiente, então `docker compose up` e o build da imagem **não foram executados**. Apenas a sintaxe do compose foi validada.

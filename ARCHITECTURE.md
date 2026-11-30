@@ -35,7 +35,8 @@ Fontes autorizadas ──webhooks──►  FastAPI  ──►  Agentes (módulo
 | D4 | **Fila própria em tabela** (`tasks`) em vez de Celery/Redis | Uma dependência a menos; sobrevive a reinício; deduplicação por chave | Substituir `core/queue.py` |
 | D5 | **Orquestração própria** em vez de LangGraph | O fluxo é determinístico e auditável; o LLM só redige texto e não decide ações | Fases do `orchestrator.run_cycle` mapeiam 1:1 para nós de um grafo |
 | D6 | **App web mobile-first em HTML/JS estático + PWA** em vez de Next.js | O cliente usa pelo celular, sem computador potente. Sem build e sem `node_modules`; servido pelo backend; instalável na tela inicial; leve em redes móveis | `/api` é independente do front |
-| D11 | **Hospedagem em nuvem (Render Blueprint)** com PostgreSQL gerenciado | Implantação a partir do GitHub, HTTPS incluso, sem servidor para administrar | A imagem Docker roda em qualquer provedor |
+| D11 | **Hospedagem na Fly.io, região São Paulo (`gru`)**, com Fly Managed Postgres na mesma região; deploy por GitHub Actions | Dados no Brasil (LGPD), baixa latência para Niterói, HTTPS incluso, sem servidor para administrar. Máquina sempre ligada e única, para o ciclo do agente | `render.yaml` como alternativa; a imagem Docker roda em qualquer provedor |
+| D13 | **Driver Postgres compatível com PgBouncer** (`prepare_threshold=None`, `pool_pre_ping`) | O Managed Postgres usa pool de conexões em modo transação | — |
 | D12 | **Autenticação própria** (scrypt + cookie assinado), sem serviço externo | Nenhuma dependência nova; suficiente para uma equipe pequena | Trocar por OAuth/SSO se a equipe crescer |
 | D7 | **Extração e score determinísticos; LLM só para redação** | Explicável, testável, sem custo e sem risco de alucinar números | LLM pode complementar a extração depois |
 | D8 | **Claude API opcional** (`claude-opus-5-5`, effort baixo, fallback no servidor em caso de recusa) | Qualidade da redação; orçamento diário configurável; template sempre como alternativa | `CLAUDE_MODEL`, `LLM_ENABLED` |
@@ -72,7 +73,9 @@ backend/
     core/auth.py            login, sessões, perfis
     static/                 app web mobile-first (index, app.js, styles, sw.js, manifest, ícones)
   tests/                    105 testes (pytest)
-render.yaml                 implantação na nuvem (Render Blueprint)
+backend/fly.toml            implantação Fly.io (São Paulo)
+.github/workflows/fly.yml   testes + deploy automático
+render.yaml                 alternativa (Render)
 ```
 
 ## Modelo de dados
@@ -112,7 +115,7 @@ Uma falha num agente é isolada (savepoint) e registrada em `errors`; o ciclo co
 | Claude API (`claude-opus-5-5`, US$ 4 / US$ 20 por milhão de tokens de entrada/saída) | cerca de 1.000 tokens de entrada + 200 de saída por mensagem ≈ **US$ 0,01 por mensagem**; 100 mensagens/dia ≈ US$ 30/mês. Limite diário em `LLM_DAILY_BUDGET_USD` (padrão US$ 2). Sem chave: custo zero (templates). |
 | WhatsApp Business Cloud API | cobrança por conversa/template conforme a tabela vigente da Meta para o Brasil. Consultar antes de ativar campanhas. |
 | Kommo / Google Calendar | conforme o plano contratado; Calendar sem custo adicional numa conta Google Workspace existente |
-| Infraestrutura | Render: 1 serviço web pago (o gratuito hiberna) + 1 PostgreSQL gerenciado; preços no site do Render. Alternativas: Railway, Fly.io ou uma VPS pequena |
+| Infraestrutura | Fly.io (São Paulo): 1 máquina `shared-cpu-1x`/512 MB sempre ligada (preço por hora no site da Fly) + Managed Postgres: Developer US$ 4/mês ou Basic US$ 38/mês (documentação da Fly em 30/11/2026). Alternativa: Render (EUA) |
 
 ## Critérios de aceitação do MVP (situação)
 

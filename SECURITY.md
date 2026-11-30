@@ -32,7 +32,9 @@
 
 ## Hospedagem e transferência internacional
 
-O `render.yaml` usa a região `virginia` (EUA), porque o Render não tem região no Brasil. Hospedar dados pessoais fora do país é permitido pela LGPD com salvaguardas (art. 33), como cláusulas contratuais do provedor e transparência com os titulares. Se o cliente exigir dados no Brasil, a mesma imagem Docker roda em provedores com região em São Paulo.
+A implantação recomendada (`backend/fly.toml`, DEPLOY.md) usa a Fly.io na região **São Paulo (`gru`)** para o app e para o banco (Fly Managed Postgres), então os dados pessoais ficam armazenados no Brasil. Os segredos (`SECRET_KEY`, senhas, tokens) ficam em `fly secrets`, nunca no repositório.
+
+A alternativa `render.yaml` usa a Virgínia (EUA), porque o Render não tem região no Brasil. Nesse caso há transferência internacional, permitida pela LGPD com salvaguardas (art. 33).
 
 ## LGPD
 

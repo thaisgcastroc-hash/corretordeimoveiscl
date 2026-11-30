@@ -34,6 +34,11 @@ def init_engine(url: str):
         if ":memory:" in url:
             from sqlalchemy.pool import StaticPool
             kwargs["poolclass"] = StaticPool
+    if url.startswith("postgresql+psycopg"):
+        # Compatível com PgBouncer em modo transação (Fly Managed Postgres, Supabase, Neon):
+        # desliga prepared statements automáticos do psycopg 3; pool_pre_ping recupera conexões caídas.
+        kwargs["connect_args"] = {"prepare_threshold": None}
+        kwargs["pool_pre_ping"] = True
     _engine = create_engine(url, future=True, **kwargs)
     if url.startswith("sqlite"):
         @event.listens_for(_engine, "connect")

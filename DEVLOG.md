@@ -36,3 +36,9 @@
 - `render.yaml` para publicar app + PostgreSQL a partir do GitHub; `DATABASE_URL` `postgres://` normalizada.
 - Dados fictícios desligados por padrão em produção, mais um botão de admin para apagá-los.
 - Testes: 105 (9 novos de autenticação). Arranque de produção simulado contra PostgreSQL.
+
+## 30/11/2026: sessão 1c (Fly.io, São Paulo)
+- `backend/fly.toml` com região `gru`, máquina única sempre ligada (ciclo do agente), health check `/api/health`.
+- Banco: Fly Managed Postgres em `gru` (o Postgres não gerenciado da Fly foi descontinuado). Driver ajustado para PgBouncer.
+- `DEPLOY.md` com passo a passo; `.github/workflows/fly.yml` com testes em todo push e deploy na `main` quando `FLY_API_TOKEN` existir.
+- Render mantido como alternativa (sem região no Brasil).

@@ -23,7 +23,7 @@ Sistema **semiautônomo** de operação comercial para uma corretora de imóveis
 | Ciclo OBSERVAR → ANALISAR → PLANEJAR → VALIDAR → EXECUTAR → REGISTRAR → AVALIAR, fila persistente, retry, idempotência e botão de interrupção emergencial | ✅ |
 | App web **mobile-first** e instalável (PWA): KPIs, funil, aprovação, edição e rejeição de ações, leads, imóveis, visitas, mercado, assistente em linguagem natural, execuções e auditoria | ✅ |
 | Login, perfis (admin, corretora, assistente), gestão de usuários, troca de senha, proteção contra força bruta | ✅ |
-| Implantação em nuvem (Render Blueprint + PostgreSQL gerenciado) | 🟡 configuração pronta e arranque de produção simulado; publicação depende da sua conta |
+| Implantação em nuvem: **Fly.io em São Paulo** (app + Managed Postgres), deploy automático via GitHub Actions; alternativa Render | 🟡 configuração pronta e arranque de produção simulado; publicação depende da sua conta |
 | Proteção contra prompt injection em mensagens, anúncios e saída do LLM | ✅ |
 | WhatsApp Cloud API (Meta), Kommo, Google Calendar | 🟡 interface + mock; ativação depende de credenciais |
 | Busca semântica (pgvector), n8n, Next.js | ⏳ ROADMAP |
@@ -36,14 +36,17 @@ O sistema é hospedado na nuvem e usado pelo navegador do celular, tablet ou com
 
 O acesso exige **login** (e-mail e senha). Há três perfis: administrador, corretora e assistente.
 
-### Publicar na nuvem (Render)
-1. Coloque o código no GitHub.
-2. No [Render](https://render.com): **New → Blueprint** e selecione o repositório. O `render.yaml` cria o app e o PostgreSQL.
-3. Preencha os campos que o Render pedir: `ADMIN_EMAIL`, `ADMIN_PASSWORD` (10+ caracteres), `BROKERAGE_NAME` e, opcionalmente, as chaves da Claude API e do WhatsApp. `SECRET_KEY` e `WEBHOOK_SECRET` são gerados automaticamente.
-4. Abra o endereço `https://….onrender.com` no celular, entre e troque a senha em Configurações.
-5. A primeira publicação vem com dados **fictícios** para demonstração. Antes de usar com clientes reais: Configurações → "Apagar dados fictícios".
+### Publicar na nuvem: Fly.io, São Paulo (recomendado)
+App e banco de dados (PostgreSQL gerenciado) ficam em **São Paulo** (região `gru`), então os dados permanecem no Brasil. O passo a passo completo está em **[DEPLOY.md](DEPLOY.md)**. Resumo:
+1. `fly apps create <nome>` e `fly mpg create --region gru …` (banco)
+2. `fly mpg attach …` (liga o banco) e `fly secrets set …` (e-mail/senha do administrador, chaves)
+3. `fly deploy` e `fly scale count 1`
+4. Abra `https://<nome>.fly.dev` no celular, entre e troque a senha
+5. Antes de usar com clientes reais: Configurações → "Apagar dados fictícios"
 
-Observações: o Render não tem região no Brasil (o blueprint usa a Virgínia, EUA; ver SECURITY.md). Não use o plano gratuito para o app, porque ele hiberna e para o ciclo automático do agente. Confira os preços vigentes no site do Render. O Dockerfile é portátil e também roda em Railway, Fly.io (que tem região em São Paulo) ou numa VPS.
+Depois disso, cada push na `main` pode implantar sozinho pelo GitHub Actions (`.github/workflows/fly.yml`), se você configurar o token.
+
+Alternativa: `render.yaml` (Render Blueprint). Mais simples de clicar, mas sem região no Brasil.
 
 ## Desenvolvimento
 
@@ -83,6 +86,7 @@ Principais endpoints (documentação interativa em `/docs`): `POST /api/webhooks
 - [ARCHITECTURE.md](ARCHITECTURE.md): arquitetura, modelo de dados, decisões e custos
 - [AGENTS.md](AGENTS.md): os 9 agentes, responsabilidades e limites
 - [SECURITY.md](SECURITY.md): LGPD, permissões, CRECI, prompt injection
+- [DEPLOY.md](DEPLOY.md): como publicar (Fly.io, São Paulo)
 - [ROADMAP.md](ROADMAP.md): fases e pendências (credenciais externas)
 - [TEST_REPORT.md](TEST_REPORT.md): o que foi testado e como
 - [DEVLOG.md](DEVLOG.md): registro de desenvolvimento

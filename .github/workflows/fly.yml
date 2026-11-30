@@ -1,0 +1,41 @@
+# Testes a cada push/PR; implantação no Fly.io (São Paulo) a cada push na main.
+# Para ativar a implantação: crie o token com `fly tokens create deploy -x 999999h` (na pasta backend)
+# e salve em GitHub > Settings > Secrets and variables > Actions como FLY_API_TOKEN.
+# Sem o segredo, o job de implantação é pulado (os testes continuam rodando).
+name: Testes e deploy (Fly.io)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r requirements.txt
+      - run: python -m pytest -q
+
+  deploy:
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    concurrency: deploy-group
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: superfly/flyctl-actions/setup-flyctl@master
+        if: env.FLY_API_TOKEN != ''
+      - run: flyctl deploy ./backend --remote-only
+        if: env.FLY_API_TOKEN != ''
+      - run: echo "FLY_API_TOKEN não configurado — implantação pulada."
+        if: env.FLY_API_TOKEN == ''
