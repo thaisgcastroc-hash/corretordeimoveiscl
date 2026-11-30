@@ -35,6 +35,7 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 - ⏳ Confirmação de visitas na véspera e no-show
 - ✅ Login multiusuário com perfis (admin, corretora, assistente)
 - ✅ App web mobile-first instalável (PWA)
+- 🟡🔑 Implantação gratuita (Render free + Neon free + GitHub Actions como agendador): pronta; falta executar com as contas
 - 🟡🔑 Implantação Fly.io São Paulo (`fly.toml`, DEPLOY.md, GitHub Actions): pronta; falta executar com a conta Fly
 - ⏳ Notificações push no celular quando houver ação aguardando aprovação
 - ⏳ Recuperação de senha por e-mail (hoje o administrador define uma senha provisória em Configurações → Usuários)

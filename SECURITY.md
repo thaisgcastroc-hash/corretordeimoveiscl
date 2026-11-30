@@ -34,7 +34,11 @@
 
 A implantação recomendada (`backend/fly.toml`, DEPLOY.md) usa a Fly.io na região **São Paulo (`gru`)** para o app e para o banco (Fly Managed Postgres), então os dados pessoais ficam armazenados no Brasil. Os segredos (`SECRET_KEY`, senhas, tokens) ficam em `fly secrets`, nunca no repositório.
 
-A alternativa `render.yaml` usa a Virgínia (EUA), porque o Render não tem região no Brasil. Nesse caso há transferência internacional, permitida pela LGPD com salvaguardas (art. 33).
+O caminho gratuito (`render.yaml` + Neon) roda nos EUA (Virgínia), porque o Render não tem região no Brasil. Nesse caso há transferência internacional, permitida pela LGPD com salvaguardas (art. 33). Informe isso na política de privacidade da corretora.
+
+Agendador externo: `POST /api/cron/cycle` só aceita chamadas com o header `X-Cron-Secret` igual a `CRON_SECRET` (comparação em tempo constante; sem o segredo configurado, responde 503). Ele dispara apenas o ciclo normal, que continua sujeito ao modo operacional, às aprovações e à interrupção emergencial.
+
+No plano gratuito, o limite de tentativas de login fica em memória e zera quando o app dorme ou reinicia.
 
 ## LGPD
 

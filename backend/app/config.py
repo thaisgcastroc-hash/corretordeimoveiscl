@@ -39,6 +39,8 @@ class Settings:
     cookie_secure: bool = field(default_factory=lambda: _bool("COOKIE_SECURE", os.getenv("APP_ENV", "production") == "production"))
     # Segredo compartilhado com formulários/n8n que enviam leads e anúncios (header X-Webhook-Secret)
     webhook_secret: str = field(default_factory=lambda: os.getenv("WEBHOOK_SECRET", ""))
+    # Segredo do "despertador" externo (GitHub Actions) que aciona o ciclo em hospedagens que dormem
+    cron_secret: str = field(default_factory=lambda: os.getenv("CRON_SECRET", ""))
 
     # Claude API
     anthropic_api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))

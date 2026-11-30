@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **106 passed** (≈7 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **106 passed** (≈18 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **107 passed** (≈7 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **107 passed** (≈16 s, URL com parâmetro `?sslmode=`, como a do Neon) |
 
 | Arquivo | Testes |
 |---|---|
@@ -16,7 +16,7 @@
 | `tests/test_matching_pipeline.py` | 11 |
 | `tests/test_permissions_safety.py` | 62 (inclui matriz parametrizada: 10 ações críticas × modos 2/3/4) |
 | `tests/test_resilience_e2e.py` | 13 |
-| `tests/test_auth.py` | 11 |
+| `tests/test_auth.py` | 12 |
 
 ## Cobertura dos requisitos (seção 20)
 
@@ -36,7 +36,7 @@
 | Instruções maliciosas | `test_detects_injection_patterns`, `test_invisible_characters_do_not_hide_injection`, `test_malicious_inbound_never_auto_executes` (Modo 4: nada enviado, nenhuma ação de desconto/campanha criada), `test_malicious_listing_flagged_and_reviewed`, `test_llm_output_with_injection_is_held`, `test_untrusted_wrapper_marks_external_content` |
 | Base fictícia | `test_seed_dataset_shape` (30 imóveis, 50 leads, 13 etapas, 3 cenários de financiamento, objeções, 12 bairros) |
 | Fluxo ponta a ponta (API) | `test_api_approval_flow_with_edit` (sem login → 401; login; seed → ciclo → aprovar mensagem editada → texto editado é o enviado; rejeitar; não decide duas vezes; contatos mascarados; manifest/service worker/CSP; webhook de lead sem segredo → 401 e com segredo → aceito; WhatsApp sem assinatura → 401; apagar dados fictícios; logout) |
-| Autenticação e perfis | `test_password_hashing`, `test_token_tamper_and_expiry`, `test_everything_requires_login`, `test_login_cookie_is_httponly`, `test_roles` (assistente não aprova; corretora não muda modo/kill switch), `test_rate_limit_login`, `test_user_management_and_deactivation` (desativar derruba sessão aberta), `test_admin_resets_password`, `test_password_change_invalidates_other_sessions`, `test_bootstrap_admin`, `test_db_url_normalization` |
+| Autenticação e perfis | `test_password_hashing`, `test_token_tamper_and_expiry`, `test_everything_requires_login`, `test_login_cookie_is_httponly`, `test_roles` (assistente não aprova; corretora não muda modo/kill switch), `test_rate_limit_login`, `test_user_management_and_deactivation` (desativar derruba sessão aberta), `test_admin_resets_password`, `test_password_change_invalidates_other_sessions`, `test_bootstrap_admin`, `test_db_url_normalization`, `test_cron_endpoint_requires_secret` (agendador externo: sem segredo configurado → 503, segredo errado → 401, certo → ciclo executado) |
 | Interface de comando | `test_commands` (10 exemplos da seção 18 → intenção correta) |
 | LLM | `test_llm_used_when_available_and_external_content_wrapped` (cliente falso; conteúdo externo delimitado; custo registrado), `test_llm_fallback_to_template` |
 
@@ -61,6 +61,7 @@
 ## Não testado / limitações
 
 - **Publicação real (Fly.io ou Render):** não feita, porque requer a conta. `fly.toml` e `render.yaml` seguem a documentação oficial de cada provedor (consultada em 30/11/2026) e foram validados como TOML/YAML, mas nenhum provedor os executou. O workflow do GitHub Actions foi validado como YAML e ainda não rodou.
+- **Caminho gratuito:** o workflow `agent-cron.yml` e o `render.yaml` (plano free) foram validados só como YAML. Os 107 testes passam em SQLite e em PostgreSQL. Não foi feita conexão real com o Neon nem com o Render.
 - **PgBouncer:** a configuração do driver para pool em modo transação (`prepare_threshold=None`) foi testada só contra PostgreSQL direto (106 testes passando); não havia PgBouncer no ambiente.
 - **iPhone/Android reais:** testado só em emulação no Chromium. A instalação como PWA no Safari/iOS não foi verificada num aparelho.
 

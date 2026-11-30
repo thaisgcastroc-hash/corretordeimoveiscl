@@ -1,53 +1,36 @@
-# Implantação no Render (https://render.com) a partir do GitHub: New > Blueprint > selecionar este repositório.
-# Cria o app (Docker) + PostgreSQL gerenciado. Regiões disponíveis no Render não incluem o Brasil;
-# "virginia" é a mais próxima. Planos omitidos = padrão pago do Render (o app NÃO deve usar o plano
-# free, que hiberna e interromperia o ciclo automático do agente). Confira preços no site do Render.
+# Caminho GRATUITO (ver DEPLOY.md, "Opção 1"):
+#   app no Render plano free  +  banco PostgreSQL no Neon (free)  +  GitHub Actions acordando o agente.
+# Render: New > Blueprint > este repositório. O plano free dorme após 15 min sem acesso (~1 min para
+# acordar). O Postgres gratuito do Render expira em 30 dias, por isso o banco fica no Neon.
 services:
   - type: web
     name: imob-niteroi
     runtime: docker
+    plan: free
     rootDir: backend
     dockerfilePath: ./Dockerfile
-    region: virginia
+    region: virginia          # mesma região do banco Neon (aws-us-east-1) = páginas rápidas
     healthCheckPath: /api/health
     envVars:
       - key: APP_ENV
         value: production
       - key: DATABASE_URL
-        fromDatabase:
-          name: imob-db
-          property: connectionString
+        sync: false           # cole a connection string do Neon (pooled)
       - key: SECRET_KEY
         generateValue: true
       - key: WEBHOOK_SECRET
         generateValue: true
+      - key: CRON_SECRET
+        generateValue: true   # copie este valor para o segredo CRON_SECRET do GitHub
       - key: ADMIN_EMAIL
-        sync: false          # o Render pede no momento da criação
+        sync: false
       - key: ADMIN_PASSWORD
-        sync: false          # mínimo 10 caracteres; troque após o primeiro acesso
+        sync: false           # mínimo 10 caracteres; troque após o primeiro acesso
       - key: BROKERAGE_NAME
         sync: false
       - key: SEED_ON_START
-        value: "true"        # base FICTÍCIA para demonstração; apague pelo app antes de operar
+        value: "true"         # base FICTÍCIA para demonstração; apague pelo app antes de operar
       - key: AGENT_LOOP_ENABLED
-        value: "true"
-      - key: AGENT_LOOP_INTERVAL_S
-        value: "900"
+        value: "false"        # no plano free quem dispara o ciclo é o GitHub Actions
       - key: ANTHROPIC_API_KEY
-        sync: false          # opcional; vazio = mensagens por modelos de texto prontos
-      - key: LLM_DAILY_BUDGET_USD
-        value: "2.0"
-      - key: WHATSAPP_TOKEN
-        sync: false
-      - key: WHATSAPP_PHONE_NUMBER_ID
-        sync: false
-      - key: WHATSAPP_VERIFY_TOKEN
-        sync: false
-      - key: WHATSAPP_APP_SECRET
-        sync: false
-
-databases:
-  - name: imob-db
-    databaseName: imobiliaria
-    user: imob
-    region: virginia
+        sync: false           # opcional (pago por uso); vazio = modelos de texto prontos, custo zero

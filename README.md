@@ -23,7 +23,7 @@ Sistema **semiautônomo** de operação comercial para uma corretora de imóveis
 | Ciclo OBSERVAR → ANALISAR → PLANEJAR → VALIDAR → EXECUTAR → REGISTRAR → AVALIAR, fila persistente, retry, idempotência e botão de interrupção emergencial | ✅ |
 | App web **mobile-first** e instalável (PWA): KPIs, funil, aprovação, edição e rejeição de ações, leads, imóveis, visitas, mercado, assistente em linguagem natural, execuções e auditoria | ✅ |
 | Login, perfis (admin, corretora, assistente), gestão de usuários, troca de senha, proteção contra força bruta | ✅ |
-| Implantação em nuvem: **Fly.io em São Paulo** (app + Managed Postgres), deploy automático via GitHub Actions; alternativa Render | 🟡 configuração pronta e arranque de produção simulado; publicação depende da sua conta |
+| Implantação em nuvem: **gratuita** (Render free + Neon free + GitHub Actions como agendador) ou paga em São Paulo (Fly.io) | 🟡 configuração pronta e arranque de produção simulado; publicação depende da sua conta |
 | Proteção contra prompt injection em mensagens, anúncios e saída do LLM | ✅ |
 | WhatsApp Cloud API (Meta), Kommo, Google Calendar | 🟡 interface + mock; ativação depende de credenciais |
 | Busca semântica (pgvector), n8n, Next.js | ⏳ ROADMAP |
@@ -36,17 +36,12 @@ O sistema é hospedado na nuvem e usado pelo navegador do celular, tablet ou com
 
 O acesso exige **login** (e-mail e senha). Há três perfis: administrador, corretora e assistente.
 
-### Publicar na nuvem: Fly.io, São Paulo (recomendado)
-App e banco de dados (PostgreSQL gerenciado) ficam em **São Paulo** (região `gru`), então os dados permanecem no Brasil. O passo a passo completo está em **[DEPLOY.md](DEPLOY.md)**. Resumo:
-1. `fly apps create <nome>` e `fly mpg create --region gru …` (banco)
-2. `fly mpg attach …` (liga o banco) e `fly secrets set …` (e-mail/senha do administrador, chaves)
-3. `fly deploy` e `fly scale count 1`
-4. Abra `https://<nome>.fly.dev` no celular, entre e troque a senha
-5. Antes de usar com clientes reais: Configurações → "Apagar dados fictícios"
+### Publicar na nuvem
+Passo a passo completo em **[DEPLOY.md](DEPLOY.md)**:
+- **Opção 1, gratuita:** app no Render (free) + banco no Neon (free) + GitHub Actions acordando o agente a cada 30 min em horário comercial. Custo zero; o primeiro acesso depois de 15 min parado leva ~1 minuto.
+- **Opção 2, paga e com dados no Brasil:** Fly.io em São Paulo (app + Managed Postgres), sempre ligado.
 
-Depois disso, cada push na `main` pode implantar sozinho pelo GitHub Actions (`.github/workflows/fly.yml`), se você configurar o token.
-
-Alternativa: `render.yaml` (Render Blueprint). Mais simples de clicar, mas sem região no Brasil.
+O código é o mesmo nas duas opções: dá para começar grátis e migrar depois.
 
 ## Desenvolvimento
 
@@ -86,7 +81,7 @@ Principais endpoints (documentação interativa em `/docs`): `POST /api/webhooks
 - [ARCHITECTURE.md](ARCHITECTURE.md): arquitetura, modelo de dados, decisões e custos
 - [AGENTS.md](AGENTS.md): os 9 agentes, responsabilidades e limites
 - [SECURITY.md](SECURITY.md): LGPD, permissões, CRECI, prompt injection
-- [DEPLOY.md](DEPLOY.md): como publicar (Fly.io, São Paulo)
+- [DEPLOY.md](DEPLOY.md): como publicar (gratuito ou Fly.io São Paulo)
 - [ROADMAP.md](ROADMAP.md): fases e pendências (credenciais externas)
 - [TEST_REPORT.md](TEST_REPORT.md): o que foi testado e como
 - [DEVLOG.md](DEVLOG.md): registro de desenvolvimento

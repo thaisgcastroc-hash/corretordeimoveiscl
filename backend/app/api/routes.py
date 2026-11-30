@@ -39,6 +39,14 @@ def require_webhook_secret(x_webhook_secret: str | None = Header(default=None)):
     return "webhook"
 
 
+def require_cron_secret(x_cron_secret: str | None = Header(default=None)):
+    if not settings.cron_secret:
+        raise HTTPException(503, "CRON_SECRET não configurado no servidor")
+    if not hmac.compare_digest(x_cron_secret or "", settings.cron_secret):
+        raise HTTPException(401, "Segredo do agendador inválido")
+    return "agendador"
+
+
 # Rotas públicas: saúde mínima, login e webhooks (cada um com sua própria autenticação)
 public = APIRouter(prefix="/api")
 # Todas as demais exigem usuário autenticado
@@ -555,6 +563,17 @@ class ListingIn(BaseModel):
 @public.post("/webhooks/listing")
 def webhook_listing(body: ListingIn, session: Session = DB, actor=Depends(require_webhook_secret)):
     return hunter.ingest_listing(session, body.model_dump())
+
+
+@public.post("/cron/cycle")
+def cron_cycle(session: Session = DB, actor=Depends(require_cron_secret)):
+    """Chamado por um agendador externo (ex.: GitHub Actions) em hospedagens gratuitas que dormem.
+    Processa a fila e roda um ciclo completo do agente. Respeita o modo e a interrupção emergencial."""
+    q = queue.process_due(session, {k: v for k, v in orchestrator.task_handlers().items() if k != "agent_cycle"})
+    run = orchestrator.run_cycle(session, trigger="agendador_externo")
+    return {"run_id": run.id, "status": run.status, "queue": q,
+            "created": (run.summary or {}).get("acoes_criadas", 0),
+            "pending_approval": (run.summary or {}).get("pendentes_aprovacao", 0)}
 
 
 @public.get("/webhooks/whatsapp")

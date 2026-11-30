@@ -135,6 +135,18 @@ def test_bootstrap_admin(session, monkeypatch):
     assert auth.bootstrap_admin(session) is None  # só uma vez
 
 
+def test_cron_endpoint_requires_secret(client, session, monkeypatch):
+    from app.models import AgentRun
+    monkeypatch.setattr(settings, "cron_secret", "")
+    assert client.post("/api/cron/cycle").status_code == 503
+    monkeypatch.setattr(settings, "cron_secret", "s3gredo")
+    assert client.post("/api/cron/cycle").status_code == 401
+    assert client.post("/api/cron/cycle", headers={"X-Cron-Secret": "errado"}).status_code == 401
+    r = client.post("/api/cron/cycle", headers={"X-Cron-Secret": "s3gredo"})
+    assert r.status_code == 200 and r.json()["status"] == "done"
+    assert session.query(AgentRun).one().trigger == "agendador_externo"
+
+
 def test_db_url_normalization():
     assert normalize_db_url("postgres://u:p@h:5432/db") == "postgresql+psycopg://u:p@h:5432/db"
     assert normalize_db_url("postgresql://u@h/db") == "postgresql+psycopg://u@h/db"

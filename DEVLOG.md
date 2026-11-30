@@ -42,3 +42,8 @@
 - Banco: Fly Managed Postgres em `gru` (o Postgres não gerenciado da Fly foi descontinuado). Driver ajustado para PgBouncer.
 - `DEPLOY.md` com passo a passo; `.github/workflows/fly.yml` com testes em todo push e deploy na `main` quando `FLY_API_TOKEN` existir.
 - Render mantido como alternativa (sem região no Brasil).
+
+## 30/11/2026: sessão 1d (caminho gratuito)
+- Limites conferidos nas páginas oficiais: Render free (dorme após 15 min; Postgres gratuito expira em 30 dias), Neon free (1 GB, não pausa), Supabase free (pausa após 1 semana), GitHub Actions.
+- Escolha: Render free + Neon free + GitHub Actions chamando `POST /api/cron/cycle` (protegido por `CRON_SECRET`) a cada 30 min, seg–sáb, 7h–20h30.
+- `render.yaml` passou a ser a opção gratuita; Fly.io continua como opção paga com dados no Brasil.
