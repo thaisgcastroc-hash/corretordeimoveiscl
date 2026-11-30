@@ -20,6 +20,7 @@ services:
     build: ./backend
     env_file: .env
     environment:
+      APP_ENV: dev            # uso local via http://localhost (em nuvem, use render.yaml / HTTPS)
       DATABASE_URL: postgresql+psycopg://imob:${POSTGRES_PASSWORD:-troque-esta-senha}@db:5432/imobiliaria
     depends_on:
       db:

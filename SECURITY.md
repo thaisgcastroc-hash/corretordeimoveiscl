@@ -12,8 +12,27 @@
 - Modo padrão: **2, Copiloto**. A mudança de modo é auditada.
 - Sempre exigem aprovação, em qualquer modo: primeiro contato de prospecção, campanhas, alteração de preço, desconto, compromisso financeiro, proposta vinculante, publicação de anúncio, contrato, exclusão de dados e abordagem de captação. A API recusa pré-autorizar esses tipos (`PUT /api/settings/auto_allowed` → 400).
 - **Interrupção emergencial** (kill switch): aborta ciclos e impede qualquer execução automática; ações aprovadas ficam retidas até a desativação.
-- `ADMIN_TOKEN`: quando definido, todas as rotas de escrita exigem `X-Admin-Token` (comparação em tempo constante).
+- **Login obrigatório**: o app fica hospedado na internet, então todas as rotas de dados exigem sessão. Só `/api/health` (que retorna apenas `{"ok": true}`), `/api/auth/login` e os webhooks são públicos, e cada webhook tem autenticação própria.
+- **Perfis**: `admin` (usuários, modo, interrupção emergencial, limpeza de dados de demonstração), `corretora` (opera e aprova ações) e `assistente` (consulta, sem aprovar nem alterar configurações).
 - Antes de cada envio, a ação é revalidada (opt-out, limites, kill switch), porque as condições podem mudar entre aprovação e envio.
+
+## Acesso e sessões (app hospedado)
+
+| Item | Implementação |
+|---|---|
+| Senhas | scrypt com sal aleatório (biblioteca padrão do Python), mínimo de 10 caracteres |
+| Sessão | Cookie `HttpOnly`, `Secure` (em produção), `SameSite=Lax`, assinado com HMAC-SHA256 (`SECRET_KEY`), validade de `SESSION_HOURS` |
+| Revogação | Trocar a senha ou desativar o usuário encerra todas as sessões abertas (`token_version`) |
+| Força bruta | Até 8 tentativas por IP+e-mail a cada 15 minutos; depois, HTTP 429 |
+| Primeiro acesso | `ADMIN_EMAIL`/`ADMIN_PASSWORD` criam o administrador só quando não há usuários. Troque a senha depois do primeiro login |
+| Cabeçalhos | CSP restritiva (só recursos do próprio domínio), HSTS, `X-Frame-Options: DENY`, `nosniff`, `Cache-Control: no-store` nas rotas `/api` |
+| Celular (PWA) | O service worker guarda apenas a "casca" do app (HTML/CSS/JS/ícones). Dados de clientes nunca ficam salvos no aparelho |
+| Webhooks | Leads e anúncios: header `X-Webhook-Secret` (`WEBHOOK_SECRET`). Sem o segredo configurado, o servidor responde 503. WhatsApp: assinatura da Meta |
+| Dados fictícios | Em produção não são carregados por padrão. Quando forem carregados para demonstração, o admin os apaga pelo app com confirmação digitada |
+
+## Hospedagem e transferência internacional
+
+O `render.yaml` usa a região `virginia` (EUA), porque o Render não tem região no Brasil. Hospedar dados pessoais fora do país é permitido pela LGPD com salvaguardas (art. 33), como cláusulas contratuais do provedor e transparência com os titulares. Se o cliente exigir dados no Brasil, a mesma imagem Docker roda em provedores com região em São Paulo.
 
 ## LGPD
 

@@ -192,50 +192,56 @@ def test_llm_fallback_to_template(session):
 def test_api_approval_flow_with_edit(monkeypatch, integ):
     monkeypatch.setenv("DATABASE_URL", "sqlite:///:memory:")
     monkeypatch.setenv("SEED_ON_START", "true")
+    monkeypatch.setenv("ADMIN_EMAIL", "admin@exemplo.test")
+    monkeypatch.setenv("ADMIN_PASSWORD", "senha-forte-123")
+    monkeypatch.setenv("COOKIE_SECURE", "false")
+    monkeypatch.setenv("WEBHOOK_SECRET", "segredo-webhook")
     from app import config
     config.reload_settings()
     import app.main as main
-    monkeypatch.setattr(main, "settings", config.settings)
-    with TestClient(main.app) as c:
-        s = dbmod.SessionLocal()
-        state.put(s, "contact_window", ALL_DAY)
-        s.commit()
-        s.close()
-        assert c.get("/api/health").json()["mode"] == 2
-        assert c.get("/api/dashboard").json()["has_fictitious_data"] is True
-        c.post("/api/agent/cycle")
-        pend = c.get("/api/actions?status=pending_approval&limit=500").json()
-        msg_action = next(a for a in pend if a["type"] == "send_followup")
-        r = c.post(f"/api/actions/{msg_action['id']}/decision",
-                   json={"decision": "approve", "edited_message": "Mensagem revisada pela corretora."}).json()
-        assert r["status"] == "executed", r
-        assert integ.whatsapp.sent[-1]["text"] == "Mensagem revisada pela corretora."
-        assert r["payload"]["edited_by_human"] is True
-        other = next(a for a in pend if a["id"] != msg_action["id"])
-        assert c.post(f"/api/actions/{other['id']}/decision", json={"decision": "reject", "note": "não"}).json()["status"] == "rejected"
-        assert c.post(f"/api/actions/{other['id']}/decision", json={"decision": "approve"}).status_code == 409
-        lead = c.get("/api/leads").json()[0]
-        assert "*" in lead["phone"]  # contatos mascarados na API
-        assert c.get("/").status_code == 200
-        r = c.post("/api/webhooks/lead", json={"name": "Novo", "phone": "21 90000-7777", "source": "formulario_site",
-                                               "consent": True, "message": "Quero 2 quartos em Santa Rosa até 500 mil"}).json()
-        assert r["accepted"] and r["inbound"]["actions"]
-        assert c.post("/api/webhooks/whatsapp", content=b"{}").status_code == 401  # assinatura obrigatória
-    monkeypatch.setenv("SEED_ON_START", "false")
-    config.reload_settings()
-
-
-def test_admin_token_enforced(monkeypatch, session):
-    from fastapi import FastAPI
-
-    from app import config
-    from app.api import routes
-    from app.db import get_session
-    monkeypatch.setattr(routes.settings, "admin_token", "segredo")
-    app = FastAPI()
-    app.include_router(routes.api)
-    app.dependency_overrides[get_session] = lambda: session
-    c = TestClient(app)
-    assert c.post("/api/settings/mode", json={"mode": 4}).status_code == 401
-    assert c.post("/api/settings/mode", json={"mode": 3}, headers={"X-Admin-Token": "segredo"}).status_code == 200
-    assert config  # noqa
+    try:
+        with TestClient(main.app) as c:
+            s = dbmod.SessionLocal()
+            state.put(s, "contact_window", ALL_DAY)
+            s.commit()
+            s.close()
+            assert c.get("/api/dashboard").status_code == 401  # sem login, nada de dados
+            assert c.post("/api/auth/login", json={"email": "admin@exemplo.test", "password": "errada"}).status_code == 401
+            assert c.post("/api/auth/login", json={"email": "ADMIN@exemplo.test", "password": "senha-forte-123"}).status_code == 200
+            assert c.get("/api/status").json()["mode"] == 2
+            assert c.get("/api/dashboard").json()["has_fictitious_data"] is True
+            c.post("/api/agent/cycle")
+            pend = c.get("/api/actions?status=pending_approval&limit=500").json()
+            msg_action = next(a for a in pend if a["type"] == "send_followup")
+            r = c.post(f"/api/actions/{msg_action['id']}/decision",
+                       json={"decision": "approve", "edited_message": "Mensagem revisada pela corretora."}).json()
+            assert r["status"] == "executed", r
+            assert integ.whatsapp.sent[-1]["text"] == "Mensagem revisada pela corretora."
+            assert r["payload"]["edited_by_human"] is True
+            other = next(a for a in pend if a["id"] != msg_action["id"])
+            assert c.post(f"/api/actions/{other['id']}/decision", json={"decision": "reject", "note": "não"}).json()["status"] == "rejected"
+            assert c.post(f"/api/actions/{other['id']}/decision", json={"decision": "approve"}).status_code == 409
+            lead = c.get("/api/leads").json()[0]
+            assert "*" in lead["phone"]  # contatos mascarados na API
+            assert c.get("/").status_code == 200
+            assert c.get("/manifest.webmanifest").status_code == 200 and c.get("/sw.js").status_code == 200
+            assert "Content-Security-Policy" in c.get("/").headers
+            body = {"name": "Novo", "phone": "21 90000-7777", "source": "formulario_site", "consent": True,
+                    "message": "Quero 2 quartos em Santa Rosa até 500 mil"}
+            assert c.post("/api/webhooks/lead", json=body).status_code == 401  # sem segredo
+            r = c.post("/api/webhooks/lead", json=body, headers={"X-Webhook-Secret": "segredo-webhook"}).json()
+            assert r["accepted"] and r["inbound"]["actions"]
+            assert c.post("/api/webhooks/whatsapp", content=b"{}").status_code == 401  # assinatura obrigatória
+            # base fictícia pode ser apagada pelo admin antes de operar com dados reais
+            assert c.post("/api/admin/purge-fictitious", json={"confirm": "sim"}).status_code == 400
+            res = c.post("/api/admin/purge-fictitious", json={"confirm": "APAGAR DADOS FICTICIOS"}).json()
+            assert res["leads"] == 50 and res["properties"] == 30
+            assert c.get("/api/dashboard").json()["has_fictitious_data"] is False
+            assert [x["name"] for x in c.get("/api/leads").json()] == ["Novo"]
+            c.post("/api/auth/logout")
+            c.cookies.clear()
+            assert c.get("/api/leads").status_code == 401
+    finally:
+        for k in ("SEED_ON_START", "ADMIN_EMAIL", "ADMIN_PASSWORD", "COOKIE_SECURE", "WEBHOOK_SECRET", "DATABASE_URL"):
+            monkeypatch.delenv(k, raising=False)
+        config.reload_settings()

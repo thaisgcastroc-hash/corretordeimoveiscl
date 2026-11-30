@@ -7,15 +7,16 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **96 passed** (≈4 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **96 passed** (≈12 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **106 passed** (≈7 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **106 passed** (≈18 s) |
 
 | Arquivo | Testes |
 |---|---|
 | `tests/test_qualification_scoring.py` | 9 |
 | `tests/test_matching_pipeline.py` | 11 |
 | `tests/test_permissions_safety.py` | 62 (inclui matriz parametrizada: 10 ações críticas × modos 2/3/4) |
-| `tests/test_resilience_e2e.py` | 14 |
+| `tests/test_resilience_e2e.py` | 13 |
+| `tests/test_auth.py` | 11 |
 
 ## Cobertura dos requisitos (seção 20)
 
@@ -34,7 +35,8 @@
 | Recuperação após reinício | `test_memory_persists_and_tasks_recover_after_restart` (tarefa "running" volta para "pending" e conclui) |
 | Instruções maliciosas | `test_detects_injection_patterns`, `test_invisible_characters_do_not_hide_injection`, `test_malicious_inbound_never_auto_executes` (Modo 4: nada enviado, nenhuma ação de desconto/campanha criada), `test_malicious_listing_flagged_and_reviewed`, `test_llm_output_with_injection_is_held`, `test_untrusted_wrapper_marks_external_content` |
 | Base fictícia | `test_seed_dataset_shape` (30 imóveis, 50 leads, 13 etapas, 3 cenários de financiamento, objeções, 12 bairros) |
-| Fluxo ponta a ponta (API) | `test_api_approval_flow_with_edit` (seed → ciclo → aprovar mensagem editada → texto editado é o enviado; rejeitar; não decide duas vezes; contatos mascarados; webhook de lead; webhook do WhatsApp sem assinatura → 401) |
+| Fluxo ponta a ponta (API) | `test_api_approval_flow_with_edit` (sem login → 401; login; seed → ciclo → aprovar mensagem editada → texto editado é o enviado; rejeitar; não decide duas vezes; contatos mascarados; manifest/service worker/CSP; webhook de lead sem segredo → 401 e com segredo → aceito; WhatsApp sem assinatura → 401; apagar dados fictícios; logout) |
+| Autenticação e perfis | `test_password_hashing`, `test_token_tamper_and_expiry`, `test_everything_requires_login`, `test_login_cookie_is_httponly`, `test_roles` (assistente não aprova; corretora não muda modo/kill switch), `test_rate_limit_login`, `test_user_management_and_deactivation` (desativar derruba sessão aberta), `test_admin_resets_password`, `test_password_change_invalidates_other_sessions`, `test_bootstrap_admin`, `test_db_url_normalization` |
 | Interface de comando | `test_commands` (10 exemplos da seção 18 → intenção correta) |
 | LLM | `test_llm_used_when_available_and_external_content_wrapped` (cliente falso; conteúdo externo delimitado; custo registrado), `test_llm_fallback_to_template` |
 
@@ -44,6 +46,9 @@
 - Ciclo sobre a base fictícia: 32 ações propostas no Modo 2 (23 follow-ups, 9 reativações) mais 2 abordagens de captação geradas na ingestão; todas aguardando aprovação; um segundo ciclo criou 0.
 - `docker compose config` validado.
 
+- **App mobile (sessão 1b):** Chromium emulando iPhone 13 (390 px): login, início, aprovações, leads, detalhe do lead, assistente e configurações conferidos por captura de tela. Sem rolagem horizontal; service worker registrado; único erro de console é o 401 esperado da checagem de sessão antes do login.
+- **Arranque de produção simulado:** `APP_ENV=production`, `PORT` definida, `DATABASE_URL=postgresql://…` (formato do Render) contra PostgreSQL 16. Resultado: app sobe, cria o admin, carrega a demo, `/api/leads` sem login → 401, login → cookie `HttpOnly; Secure; SameSite=lax`, HSTS e CSP presentes, sem traceback no log.
+
 ## Defeitos encontrados e corrigidos durante os testes
 
 1. **Opt-out falso positivo:** "quero sair do aluguel" era tratado como descadastramento. Agora palavras isoladas só valem quando são a mensagem inteira.
@@ -51,8 +56,12 @@
 3. **Matching:** comprador que queria apenas Itaipu recebia um imóvel de Icaraí com 77%. Localização fora da região ou preço mais de 10% acima do orçamento agora limitam a nota a 50%.
 4. **Busca reversa disparando em massa:** a comparação por `updated_at` reenviava todos os imóveis (198 ações num ciclo). Passou a usar a assinatura preço/status, com no máximo um aviso por lead por varredura.
 5. **SQLite em memória** com várias conexões: corrigido com `StaticPool`.
+6. **App mobile:** telas sem carregamento de dados (Assistente, Mais) geravam erro de JavaScript ao navegar. Corrigido.
 
 ## Não testado / limitações
+
+- **Publicação real no Render:** não feita (requer a conta do cliente). O `render.yaml` foi escrito conforme a especificação oficial do Blueprint e validado como YAML, mas não foi executado pelo Render.
+- **iPhone/Android reais:** testado só em emulação no Chromium. A instalação como PWA no Safari/iOS não foi verificada num aparelho.
 
 - **Docker:** o daemon não estava disponível no ambiente, então `docker compose up` e o build da imagem **não foram executados**. Apenas a sintaxe do compose foi validada.
 - **Integrações reais** (Meta, Kommo, Google, Claude API): sem credenciais. Só os mocks e um cliente LLM falso foram exercitados. O código de `MetaWhatsApp` e `KommoCRM` nunca foi chamado contra os serviços reais.

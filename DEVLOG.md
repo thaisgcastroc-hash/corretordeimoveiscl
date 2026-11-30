@@ -26,3 +26,13 @@
 2. Configurar `ANTHROPIC_API_KEY` e avaliar a qualidade das mensagens.
 3. WhatsApp Cloud API: número verificado e templates aprovados.
 4. Migrações com Alembic antes de ir para produção.
+
+## 30/11/2026: sessão 1b (app web hospedado, mobile-first)
+
+**Motivo:** o computador do cliente é fraco, então rodar localmente não é opção.
+- Interface reescrita como **mobile-first**: navegação inferior, cartões em vez de tabelas, telas de detalhe em tela cheia, toques de 44 px ou mais. Instalável como **PWA** (manifest, ícones, service worker que não guarda dados de clientes).
+- **Login obrigatório**: scrypt, cookie assinado HttpOnly/Secure, perfis, gestão de usuários, troca de senha com revogação de sessões, limite de tentativas.
+- Webhooks protegidos por `WEBHOOK_SECRET`; cabeçalhos de segurança (CSP, HSTS…).
+- `render.yaml` para publicar app + PostgreSQL a partir do GitHub; `DATABASE_URL` `postgres://` normalizada.
+- Dados fictícios desligados por padrão em produção, mais um botão de admin para apagá-los.
+- Testes: 105 (9 novos de autenticação). Arranque de produção simulado contra PostgreSQL.

@@ -15,14 +15,30 @@ def _bool(name: str, default: bool = False) -> bool:
     return v.strip().lower() in {"1", "true", "yes", "sim", "on"}
 
 
+def normalize_db_url(url: str) -> str:
+    """Provedores (Render, Supabase, Neon, Railway) entregam 'postgres://...'; o SQLAlchemy usa psycopg 3."""
+    for prefix in ("postgres://", "postgresql://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
 @dataclass
 class Settings:
-    database_url: str = field(default_factory=lambda: os.getenv("DATABASE_URL", "sqlite:///./data/imobiliaria.db"))
+    database_url: str = field(default_factory=lambda: normalize_db_url(os.getenv("DATABASE_URL", "sqlite:///./data/imobiliaria.db")))
     timezone: str = field(default_factory=lambda: os.getenv("APP_TIMEZONE", "America/Sao_Paulo"))
     brokerage_name: str = field(default_factory=lambda: os.getenv("BROKERAGE_NAME", "Corretora Niterói"))
     broker_name: str = field(default_factory=lambda: os.getenv("BROKER_NAME", "a corretora responsável"))
     creci: str = field(default_factory=lambda: os.getenv("BROKER_CRECI", ""))
-    admin_token: str = field(default_factory=lambda: os.getenv("ADMIN_TOKEN", ""))
+    app_env: str = field(default_factory=lambda: os.getenv("APP_ENV", "production"))  # production|dev|test
+    # Autenticação (obrigatória: o sistema é hospedado na internet)
+    secret_key: str = field(default_factory=lambda: os.getenv("SECRET_KEY", ""))
+    admin_email: str = field(default_factory=lambda: os.getenv("ADMIN_EMAIL", ""))
+    admin_password: str = field(default_factory=lambda: os.getenv("ADMIN_PASSWORD", ""))
+    session_hours: int = field(default_factory=lambda: int(os.getenv("SESSION_HOURS", "720")))
+    cookie_secure: bool = field(default_factory=lambda: _bool("COOKIE_SECURE", os.getenv("APP_ENV", "production") == "production"))
+    # Segredo compartilhado com formulários/n8n que enviam leads e anúncios (header X-Webhook-Secret)
+    webhook_secret: str = field(default_factory=lambda: os.getenv("WEBHOOK_SECRET", ""))
 
     # Claude API
     anthropic_api_key: str = field(default_factory=lambda: os.getenv("ANTHROPIC_API_KEY", ""))
@@ -47,13 +63,14 @@ class Settings:
     # Ciclo autônomo
     agent_loop_enabled: bool = field(default_factory=lambda: _bool("AGENT_LOOP_ENABLED", False))
     agent_loop_interval_s: int = field(default_factory=lambda: int(os.getenv("AGENT_LOOP_INTERVAL_S", "900")))
-    seed_on_start: bool = field(default_factory=lambda: _bool("SEED_ON_START", True))
+    # Base FICTÍCIA: ligada por padrão só fora de produção (em produção, use SEED_ON_START=true apenas para demonstração)
+    seed_on_start: bool = field(default_factory=lambda: _bool("SEED_ON_START", os.getenv("APP_ENV", "production") != "production"))
 
 
 settings = Settings()
 
 
 def reload_settings() -> Settings:
-    global settings
-    settings = Settings()
+    """Relê o ambiente atualizando o MESMO objeto (outros módulos guardam referência a ele)."""
+    settings.__dict__.update(Settings().__dict__)
     return settings

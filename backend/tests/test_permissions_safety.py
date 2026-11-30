@@ -245,14 +245,20 @@ def test_untrusted_wrapper_marks_external_content():
 
 
 def test_api_rejects_preauthorizing_critical_actions(session):
+    from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
     from app.api.routes import api
+    from app.core import auth
     from app.db import get_session
-    from fastapi import FastAPI
+    from app.models import User
+    admin = User(email="adm@exemplo.test", name="Adm", role="admin", password_hash="x")
+    session.add(admin)
+    session.flush()
     app = FastAPI()
     app.include_router(api)
     app.dependency_overrides[get_session] = lambda: session
+    app.dependency_overrides[auth.current_user] = lambda: admin
     c = TestClient(app)
     r = c.put("/api/settings/auto_allowed", json={"value": {"types": ["send_followup", "discount"]}})
     assert r.status_code == 400

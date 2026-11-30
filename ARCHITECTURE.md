@@ -3,7 +3,7 @@
 ## Visão geral
 
 ```
-                ┌──────────────── Painel web (HTML/JS estático, servido pelo backend) ───────────────┐
+                ┌────────── App web mobile-first / PWA (celular), com login, servido pelo backend ───────────┐
                 │ KPIs · Funil · Aprovações · Leads · Imóveis · Mercado · Comando · Execuções · Config │
                 └──────────────────────────────────────┬───────────────────────────────────────────────┘
                                                        │ REST /api
@@ -34,7 +34,9 @@ Fontes autorizadas ──webhooks──►  FastAPI  ──►  Agentes (módulo
 | D3 | **Agentes como módulos de um único processo** | Volume esperado (dezenas a centenas de leads/dia) não justifica filas distribuídas | Fila (`tasks`) já é persistente; workers separados podem consumi-la |
 | D4 | **Fila própria em tabela** (`tasks`) em vez de Celery/Redis | Uma dependência a menos; sobrevive a reinício; deduplicação por chave | Substituir `core/queue.py` |
 | D5 | **Orquestração própria** em vez de LangGraph | O fluxo é determinístico e auditável; o LLM só redige texto e não decide ações | Fases do `orchestrator.run_cycle` mapeiam 1:1 para nós de um grafo |
-| D6 | **Painel em HTML/JS estático** em vez de Next.js no MVP | Sem build e sem `node_modules`; servido pelo backend. A API REST já está pronta para um front Next.js | `/api` é independente do front |
+| D6 | **App web mobile-first em HTML/JS estático + PWA** em vez de Next.js | O cliente usa pelo celular, sem computador potente. Sem build e sem `node_modules`; servido pelo backend; instalável na tela inicial; leve em redes móveis | `/api` é independente do front |
+| D11 | **Hospedagem em nuvem (Render Blueprint)** com PostgreSQL gerenciado | Implantação a partir do GitHub, HTTPS incluso, sem servidor para administrar | A imagem Docker roda em qualquer provedor |
+| D12 | **Autenticação própria** (scrypt + cookie assinado), sem serviço externo | Nenhuma dependência nova; suficiente para uma equipe pequena | Trocar por OAuth/SSO se a equipe crescer |
 | D7 | **Extração e score determinísticos; LLM só para redação** | Explicável, testável, sem custo e sem risco de alucinar números | LLM pode complementar a extração depois |
 | D8 | **Claude API opcional** (`claude-opus-5-5`, effort baixo, fallback no servidor em caso de recusa) | Qualidade da redação; orçamento diário configurável; template sempre como alternativa | `CLAUDE_MODEL`, `LLM_ENABLED` |
 | D9 | **Datas em UTC "naive"**, janela de contato calculada em America/Sao_Paulo | Portabilidade SQLite/Postgres | — |
@@ -67,8 +69,10 @@ backend/
       channels.py           WhatsApp (Meta/Mock), CRM (Kommo/Mock), Calendar (Google/Mock)
     data/neighborhoods.py   13 bairros/regiões (perfil qualitativo, baixa confiabilidade)
     seed.py                 base FICTÍCIA (30 imóveis, 50 leads, conversas, estágios)
-    static/                 painel web
-  tests/                    96 testes (pytest)
+    core/auth.py            login, sessões, perfis
+    static/                 app web mobile-first (index, app.js, styles, sw.js, manifest, ícones)
+  tests/                    105 testes (pytest)
+render.yaml                 implantação na nuvem (Render Blueprint)
 ```
 
 ## Modelo de dados
@@ -84,6 +88,7 @@ backend/
 | `audit_log` | toda mudança relevante (etapa, aprovação, bloqueio, opt-out, configuração) |
 | `market_info` | conhecimento por bairro, sempre com **fonte, data e confiabilidade** |
 | `opportunities` | captação e prospecção com score explicado |
+| `users` | usuários, perfil, senha (scrypt), versão de sessão |
 | `visits`, `outbound_messages`, `settings`, `llm_usage` | agenda, envios (dedupe), estado operacional, custo do LLM |
 
 ## Ciclo de autonomia
@@ -107,7 +112,7 @@ Uma falha num agente é isolada (savepoint) e registrada em `errors`; o ciclo co
 | Claude API (`claude-opus-5-5`, US$ 4 / US$ 20 por milhão de tokens de entrada/saída) | cerca de 1.000 tokens de entrada + 200 de saída por mensagem ≈ **US$ 0,01 por mensagem**; 100 mensagens/dia ≈ US$ 30/mês. Limite diário em `LLM_DAILY_BUDGET_USD` (padrão US$ 2). Sem chave: custo zero (templates). |
 | WhatsApp Business Cloud API | cobrança por conversa/template conforme a tabela vigente da Meta para o Brasil. Consultar antes de ativar campanhas. |
 | Kommo / Google Calendar | conforme o plano contratado; Calendar sem custo adicional numa conta Google Workspace existente |
-| Infraestrutura | 1 VPS pequena (2 vCPU / 4 GB) roda app + Postgres; ou Supabase/Postgres gerenciado |
+| Infraestrutura | Render: 1 serviço web pago (o gratuito hiberna) + 1 PostgreSQL gerenciado; preços no site do Render. Alternativas: Railway, Fly.io ou uma VPS pequena |
 
 ## Critérios de aceitação do MVP (situação)
 

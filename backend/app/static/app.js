@@ -1,231 +1,304 @@
 "use strict";
 const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const brl = (v) => (v == null ? "—" : v.toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
-const dt = (s) => (s ? new Date(s + (s.endsWith("Z") ? "" : "Z")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
-let STAGES = {};
-const STATUS = { pending_approval: "aguardando aprovação", approved: "aprovada", executed: "executada", blocked: "bloqueada", rejected: "rejeitada", failed: "falhou", recorded: "recomendação", proposed: "proposta", done: "concluído", done_with_errors: "concluído com erros", aborted: "abortado", running: "em execução" };
-const PARTS = { intencao: "Intenção", financeiro: "Compat. financeira", urgencia: "Urgência", engajamento: "Engajamento", carteira: "Compat. com a carteira" };
-const st = (s) => STATUS[s] || s;
-const TEMP = { prioritario: "Prioritário", quente: "Quente", morno: "Morno", frio: "Frio" };
-const MODES = { 1: ["Observador", "Pesquisa, analisa e recomenda. Nenhuma ação externa."], 2: ["Copiloto (padrão)", "Prepara mensagens e tarefas para sua aprovação."], 3: ["Semiautônomo", "Executa apenas tipos de ação pré-autorizados; o resto vai para aprovação."], 4: ["Autonomia supervisionada", "Executa rotinas autorizadas continuamente, com auditoria. Ações críticas sempre exigem aprovação."] };
+const brl = (v) => (v == null ? "—" : Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 }));
+const dt = (s) => (s ? new Date(s + (/[Z+]/.test(s.slice(-6)) ? "" : "Z")).toLocaleString("pt-BR", { dateStyle: "short", timeStyle: "short" }) : "—");
+const ago = (s) => { if (!s) return "nunca"; const d = (Date.now() - new Date(s + "Z")) / 864e5; return d < 1 ? "hoje" : d < 2 ? "ontem" : `há ${Math.floor(d)} dias`; };
 
-function token() { try { return localStorage.getItem("adminToken") || ""; } catch { return ""; } }
+let STAGES = {}, ME = null;
+const TEMP = { prioritario: "Prioritário", quente: "Quente", morno: "Morno", frio: "Frio" };
+const STATUS = { pending_approval: "aguardando aprovação", approved: "aprovada", executed: "executada", blocked: "bloqueada", rejected: "rejeitada", failed: "falhou", recorded: "recomendação", done: "concluído", done_with_errors: "concluído com erros", aborted: "abortado", running: "em execução" };
+const PARTS = { intencao: "Intenção", financeiro: "Compat. financeira", urgencia: "Urgência", engajamento: "Engajamento", carteira: "Compat. com a carteira" };
+const MODES = { 1: ["Observador", "Analisa e recomenda. Nenhuma ação externa."], 2: ["Copiloto (padrão)", "Prepara mensagens e tarefas para sua aprovação."], 3: ["Semiautônomo", "Executa só os tipos pré-autorizados; o resto pede aprovação."], 4: ["Autonomia supervisionada", "Executa rotinas autorizadas com auditoria. Ações críticas sempre pedem aprovação."] };
+const TITLES = { home: "Início", approvals: "Aprovar ações", leads: "Leads", command: "Assistente", more: "Mais", properties: "Imóveis", visits: "Visitas", market: "Mercado e captação", runs: "Execuções", settings: "Configurações" };
+const st = (s) => STATUS[s] || s;
+const canOperate = () => ME && ME.role !== "assistente";
+
+// ---------------------------------------------------------------- API
 async function api(path, opts = {}) {
-  const headers = { "Content-Type": "application/json" };
-  if (token()) headers["X-Admin-Token"] = token();
-  const r = await fetch("/api" + path, { ...opts, headers, body: opts.body ? JSON.stringify(opts.body) : undefined });
-  if (!r.ok) { const t = await r.text(); throw new Error(`${r.status}: ${t.slice(0, 200)}`); }
+  const r = await fetch("/api" + path, { method: opts.method || "GET", credentials: "same-origin",
+    headers: opts.body ? { "Content-Type": "application/json" } : {}, body: opts.body ? JSON.stringify(opts.body) : undefined });
+  if (r.status === 401 && !path.startsWith("/auth/login")) { showLogin(); throw new Error("Sessão expirada. Entre novamente."); }
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(typeof m === "string" ? m : JSON.stringify(m)); }
   return r.json();
 }
 function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(t._h); t._h = setTimeout(() => t.classList.add("hidden"), 3500); }
 
-// ---------- tabs
-document.querySelectorAll("#tabs button").forEach((b) => b.addEventListener("click", () => openTab(b.dataset.tab)));
-function openTab(name) {
-  document.querySelectorAll("#tabs button").forEach((x) => x.classList.toggle("active", x.dataset.tab === name));
-  document.querySelectorAll(".tab").forEach((x) => x.classList.toggle("active", x.id === name));
-  try { localStorage.setItem("tab", name); } catch {}
-  ({ overview: loadOverview, approvals: loadActions, leads: loadLeads, properties: loadProps, market: loadMarket, runs: loadRuns, settings: loadSettings, command: () => {} })[name]();
-}
+// ---------------------------------------------------------------- login
+function showLogin() { $("#app").classList.add("hidden"); $("#sheet").classList.add("hidden"); $("#login").classList.remove("hidden"); }
+$("#loginForm").addEventListener("submit", async (e) => {
+  e.preventDefault(); $("#loginErr").textContent = "";
+  try { const r = await api("/auth/login", { method: "POST", body: { email: $("#loginEmail").value, password: $("#loginPass").value } }); $("#loginPass").value = ""; ME = r.user; await start(); }
+  catch (err) { $("#loginErr").textContent = err.message; }
+});
+$("#logoutBtn").addEventListener("click", async () => { await fetch("/api/auth/logout", { method: "POST" }); ME = null; showLogin(); });
 
-// ---------- status
+// ---------------------------------------------------------------- navegação
+const LOADERS = { home: loadHome, approvals: loadActions, leads: loadLeads, command: () => {}, more: () => {}, properties: loadProps, visits: loadVisits, market: loadMarket, runs: loadRuns, settings: loadSettings };
+function go(view, push = true) {
+  $$(".view").forEach((v) => v.classList.toggle("on", v.id === view));
+  const tab = ["home", "approvals", "leads", "command"].includes(view) ? view : "more";
+  $$("#nav button").forEach((b) => b.classList.toggle("on", b.dataset.go === tab));
+  $("#pageTitle").textContent = TITLES[view] || "";
+  if (push) history.pushState({ view }, "", "#" + view);
+  window.scrollTo(0, 0);
+  Promise.resolve(LOADERS[view]?.()).catch((e) => toast(e.message));
+}
+document.addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b) go(b.dataset.go); });
+window.addEventListener("popstate", (e) => { if (!$("#sheet").classList.contains("hidden")) { closeSheet(false); return; } go(e.state?.view || "home", false); });
+function openSheet(html) { $("#sheetBody").innerHTML = html; $("#sheet").classList.remove("hidden"); $("#sheet").scrollTop = 0; history.pushState({ sheet: 1 }, "", location.hash); }
+function closeSheet(back = true) { $("#sheet").classList.add("hidden"); if (back) history.back(); }
+$("#sheetClose").addEventListener("click", () => closeSheet());
+
+// ---------------------------------------------------------------- status
 async function loadStatus() {
-  const h = await api("/health");
-  const ks = h.kill_switch.active;
-  $("#status").innerHTML = `<span class="badge">Modo ${h.mode}: ${MODES[h.mode][0]}</span>` +
-    (ks ? `<span class="badge danger">Interrupção emergencial ATIVA</span>` : "") +
-    `<span class="badge ${h.llm === "mock" ? "warn" : "ok"}">IA: ${h.llm === "mock" ? "templates (sem chave)" : "Claude API"}</span>` +
-    Object.entries(h.integrations).map(([k, v]) => `<span class="badge ${v === "mock" ? "warn" : "ok"}">${k}: ${v}</span>`).join("");
+  const h = await api("/status");
+  $("#modeBadge").textContent = `Modo ${h.mode}`;
+  $("#modeBadge").className = "badge" + (h.kill_switch.active ? " danger" : "");
+  $("#killBanner").classList.toggle("hidden", !h.kill_switch.active);
   return h;
 }
+async function refreshPending() {
+  const n = (await api("/actions?status=pending_approval&limit=500")).length;
+  $("#pendingCount").textContent = n > 99 ? "99+" : n; $("#pendingCount").classList.toggle("hidden", !n);
+}
 
-// ---------- overview
+// ---------------------------------------------------------------- início
 function bars(el, rows, label, value, max, fmt = (v) => v) {
   const m = max ?? Math.max(1, ...rows.map(value));
-  el.innerHTML = rows.length ? rows.map((r) => `<div class="bar-row"><span>${esc(label(r))}</span><div class="bar"><i style="width:${(100 * value(r)) / m}%"></i></div><span class="num">${fmt(value(r), r)}</span></div>`).join("") : '<p class="muted">Sem dados.</p>';
+  el.innerHTML = rows.length ? rows.map((r) => `<div class="bar-row"><span>${esc(label(r))}</span><div class="bar"><i style="width:${(100 * value(r)) / m}%"></i></div><span class="num">${fmt(value(r), r)}</span></div>`).join("") : '<p class="muted small">Sem dados.</p>';
 }
-async function loadOverview() {
+async function loadHome() {
   const [d, b] = await Promise.all([api("/dashboard"), api("/analysis/bottlenecks")]);
   $("#fict").classList.toggle("hidden", !d.has_fictitious_data);
   const k = d.kpis;
-  const items = [["Leads captados", k.leads_captados], ["Qualificados", k.leads_qualificados], ["Prioritários", k.leads_prioritarios], ["Quentes", k.leads_quentes], ["Visitas agendadas", k.visitas_agendadas], ["Visitas realizadas", k.visitas_realizadas], ["Propostas enviadas", k.propostas_enviadas], ["Vendas concluídas", k.vendas_concluidas], ["VGV", brl(k.vgv)], ["Comissões previstas", brl(k.comissoes_previstas)], ["Tempo médio 1ª resposta", k.tempo_medio_resposta_min == null ? "—" : k.tempo_medio_resposta_min + " min"], ["Custo por lead", k.custo_por_lead == null ? "—" : brl(k.custo_por_lead)], ["Custo por oport. qualificada", k.custo_por_oportunidade_qualificada == null ? "—" : brl(k.custo_por_oportunidade_qualificada)], ["Ações pendentes", k.acoes_pendentes]];
-  $("#kpis").innerHTML = items.map(([l, v]) => `<div class="kpi"><div class="l">${l}</div><div class="v">${esc(v)}</div></div>`).join("");
+  const items = [["Ações pendentes", k.acoes_pendentes, "approvals"], ["Prioritários", k.leads_prioritarios, "leads"], ["Quentes", k.leads_quentes, "leads"], ["Leads captados", k.leads_captados], ["Qualificados", k.leads_qualificados], ["Visitas agendadas", k.visitas_agendadas, "visits"], ["Visitas realizadas", k.visitas_realizadas], ["Propostas", k.propostas_enviadas], ["Vendas", k.vendas_concluidas], ["VGV", brl(k.vgv)], ["Comissões previstas", brl(k.comissoes_previstas)], ["1ª resposta (média)", k.tempo_medio_resposta_min == null ? "—" : k.tempo_medio_resposta_min + " min"], ["Custo por lead", k.custo_por_lead == null ? "—" : brl(k.custo_por_lead)], ["Custo por qualificado", k.custo_por_oportunidade_qualificada == null ? "—" : brl(k.custo_por_oportunidade_qualificada)]];
+  $("#kpis").innerHTML = items.map(([l, v, g]) => `<div class="kpi" ${g ? `data-go="${g}" role="button"` : ""}><div class="l">${l}</div><div class="v">${esc(v)}</div></div>`).join("");
   bars($("#funnel"), d.funnel, (r) => r.label, (r) => r.reached, d.funnel[0].reached || 1, (v, r) => `${v}${r.conversion_to_next != null ? " · " + r.conversion_to_next + "%" : ""}`);
   bars($("#sources"), d.sources, (r) => r.source.replace(/_/g, " "), (r) => r.qualified, null, (v, r) => `${v}/${r.leads}`);
   bars($("#losses"), d.loss_reasons, (r) => r.reason, (r) => r.count);
   bars($("#topProps"), d.top_properties, (r) => `${r.code} · ${r.neighborhood}`, (r) => r.interested_leads);
-  $("#reactivation").innerHTML = d.reactivation.length ? `<p class="small muted">${d.reactivation_count} lead(s) com consentimento e +60 dias sem contato.</p>` + d.reactivation.map((r) => `<div class="small">${esc(r.name)} — ${esc(STAGES[r.stage] || r.stage)} · ${r.last_contact_days} dias</div>`).join("") : '<p class="muted">Nenhum.</p>';
-  $("#bottlenecks").innerHTML = `<b>Constatações</b><ul>${b.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><b>Recomendações</b><ul>${b.recommendations.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`;
-  $("#pendingCount").textContent = k.acoes_pendentes;
+  $("#reactivation").innerHTML = d.reactivation.length ? `<p class="small muted">${d.reactivation_count} lead(s) com consentimento e mais de 60 dias sem contato. Peça ao Assistente: “reativar clientes antigos”.</p>` + d.reactivation.slice(0, 6).map((r) => `<div class="small">${esc(r.name)}: ${r.last_contact_days} dias</div>`).join("") : '<p class="muted small">Nenhum.</p>';
+  $("#bottlenecks").innerHTML = `<ul>${b.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><b class="small">Recomendações</b><ul class="small">${b.recommendations.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`;
+  $("#runCycle").classList.toggle("hidden", !canOperate());
 }
 $("#runCycle").addEventListener("click", async (e) => {
-  e.target.disabled = true;
-  try { const r = await api("/agent/cycle", { method: "POST" }); toast(`Ciclo ${r.status}: ${r.summary?.acoes_criadas ?? 0} ação(ões) criadas; ${r.summary?.pendentes_aprovacao ?? 0} pendentes.`); await loadOverview(); await loadStatus(); }
-  catch (err) { toast(err.message); } finally { e.target.disabled = false; }
+  e.target.disabled = true; e.target.textContent = "Executando…";
+  try { const r = await api("/agent/cycle", { method: "POST" }); toast(r.status === "aborted" ? "Ciclo abortado: interrupção emergencial ativa." : `${r.summary?.acoes_criadas ?? 0} nova(s) ação(ões). ${r.summary?.pendentes_aprovacao ?? 0} aguardando você.`); await loadHome(); await refreshPending(); }
+  catch (err) { toast(err.message); } finally { e.target.disabled = false; e.target.textContent = "▶ Executar ciclo do agente"; }
 });
 
-// ---------- actions
-$("#actionFilter").addEventListener("change", loadActions);
+// ---------------------------------------------------------------- aprovações
+let actionStatus = "pending_approval";
+$("#actionSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; actionStatus = b.dataset.st; $$("#actionSeg button").forEach((x) => x.classList.toggle("on", x === b)); loadActions(); });
 async function loadActions() {
-  const st = $("#actionFilter").value;
-  const rows = await api(`/actions?status=${st}&limit=200`);
-  if (st === "pending_approval") $("#pendingCount").textContent = rows.length;
-  $("#actionsList").innerHTML = rows.length ? rows.map(actionCard).join("") : '<p class="muted">Nenhuma ação neste status.</p>';
+  const rows = await api(`/actions?status=${actionStatus}&limit=200`);
+  $("#actionsList").innerHTML = rows.length ? rows.map(actionCard).join("") : `<div class="card center muted">${actionStatus === "pending_approval" ? "Tudo em dia. Nenhuma ação aguardando aprovação." : "Nada aqui."}</div>`;
   rows.forEach((a) => {
     const el = document.getElementById("a-" + a.id); if (!el) return;
-    el.querySelector(".approve")?.addEventListener("click", () => decide(a.id, "approve", el));
-    el.querySelector(".reject")?.addEventListener("click", () => decide(a.id, "reject", el));
-    el.querySelector(".lead-link")?.addEventListener("click", () => openLead(a.lead_id));
+    el.querySelector(".approve")?.addEventListener("click", () => decide(a, "approve", el));
+    el.querySelector(".reject")?.addEventListener("click", () => decide(a, "reject", el));
+    el.querySelector(".lead-link")?.addEventListener("click", (ev) => { ev.preventDefault(); openLead(a.lead_id); });
   });
+  if (actionStatus === "pending_approval") { $("#pendingCount").textContent = rows.length; $("#pendingCount").classList.toggle("hidden", !rows.length); }
 }
 function actionCard(a) {
   const msg = a.payload?.message, draft = a.payload?.draft;
-  const editable = a.status === "pending_approval" || a.status === "recorded";
+  const editable = (a.status === "pending_approval" || a.status === "recorded") && canOperate();
   return `<div class="item" id="a-${a.id}">
-    <div class="row between" style="margin:0"><b>${esc(a.type_label)}</b><span class="badge">${esc(st(a.status))}</span></div>
-    <div class="meta"><span>Agente: ${esc(a.agent)}</span><span>Prioridade ${a.priority}</span><span>Permissão: ${esc(a.permission_required)}</span>${a.lead_name ? `<a href="#" class="lead-link">Lead: ${esc(a.lead_name)}</a>` : ""}<span>${dt(a.created_at)}</span>${a.payload?.generated_by ? `<span>Texto: ${esc(a.payload.generated_by)}</span>` : ""}</div>
+    <div class="head"><b>${esc(a.type_label)}</b><span class="badge">${esc(st(a.status))}</span></div>
+    <div class="meta">${a.lead_name ? `<a href="#" class="lead-link">${esc(a.lead_name)}</a>` : ""}<span>${dt(a.created_at)}</span><span>agente ${esc(a.agent)}</span></div>
     <div><b>Objetivo:</b> ${esc(a.objective)}</div>
-    ${a.decision_note ? `<div class="small muted">${esc(a.decision_note)}</div>` : ""}
     ${(a.risk_notes || []).map((r) => `<div class="risk">⚠ ${esc(r)}</div>`).join("")}
     ${a.error ? `<div class="err">${esc(a.error)}</div>` : ""}
-    ${msg != null ? (editable ? `<textarea class="edit">${esc(msg)}</textarea>` : `<div class="msg">${esc(msg)}</div>`) : ""}
+    ${msg != null ? (editable ? `<textarea class="edit" aria-label="Mensagem">${esc(msg)}</textarea>` : `<div class="msg">${esc(msg)}</div>`) : ""}
     ${draft ? `<div class="msg">${esc(draft)}</div>` : ""}
     ${a.payload?.items ? `<details><summary>${a.payload.items.length} mensagem(ns) na campanha</summary>${a.payload.items.map((i) => `<div class="msg">${esc(i.message)}</div>`).join("")}</details>` : ""}
-    ${a.data_used && Object.keys(a.data_used).length ? `<details><summary class="small">Dados utilizados</summary><pre class="small">${esc(JSON.stringify(a.data_used, null, 2))}</pre></details>` : ""}
-    ${a.result && Object.keys(a.result).length ? `<details><summary class="small">Resultado</summary><pre class="small">${esc(JSON.stringify(a.result, null, 2))}</pre></details>` : ""}
-    ${editable ? `<div class="row" style="margin-top:8px"><button class="primary approve">Aprovar${msg != null ? " e enviar" : ""}</button><button class="reject">Rejeitar</button></div>` : ""}
+    <details><summary>Por que o agente sugeriu isto?</summary><div class="small">${esc(a.decision_note || "")}<br>Permissão: ${esc(a.permission_required)} · texto: ${esc(a.payload?.generated_by || "—")}</div>${a.data_used && Object.keys(a.data_used).length ? `<pre>${esc(JSON.stringify(a.data_used, null, 2))}</pre>` : ""}</details>
+    ${a.result && Object.keys(a.result).length ? `<details><summary>Resultado</summary><pre>${esc(JSON.stringify(a.result, null, 2))}</pre></details>` : ""}
+    ${editable ? `<div class="actions-row"><button class="reject">Rejeitar</button><button class="primary approve">${msg != null ? "Aprovar e enviar" : "Aprovar"}</button></div>` : ""}
   </div>`;
 }
-async function decide(id, decision, el) {
+async function decide(a, decision, el) {
   const ta = el.querySelector("textarea.edit");
   const body = { decision };
   if (ta && decision === "approve" && ta.value !== ta.defaultValue) body.edited_message = ta.value;
-  if (decision === "reject") body.note = prompt("Motivo da rejeição (opcional):") || null;
-  try { const r = await api(`/actions/${id}/decision`, { method: "POST", body }); toast(`Ação ${st(r.status)}${r.error ? ": " + r.error : ""}`); loadActions(); }
-  catch (e) { toast(e.message); }
+  if (decision === "reject") { const n = prompt("Motivo da rejeição (opcional):"); if (n === null) return; body.note = n || null; }
+  $$("button", el).forEach((b) => (b.disabled = true));
+  try { const r = await api(`/actions/${a.id}/decision`, { method: "POST", body }); toast(`Ação ${st(r.status)}${r.error ? ": " + r.error : ""}`); el.remove(); refreshPending(); }
+  catch (e) { toast(e.message); $$("button", el).forEach((b) => (b.disabled = false)); }
 }
 
-// ---------- leads
-["#leadSearch", "#leadStage", "#leadTemp"].forEach((s) => $(s).addEventListener("input", debounce(loadLeads, 250)));
-function debounce(f, ms) { let t; return () => { clearTimeout(t); t = setTimeout(f, ms); }; }
+// ---------------------------------------------------------------- leads
+let tempFilter = "";
+$("#tempSeg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (!b) return; tempFilter = b.dataset.t; $$("#tempSeg button").forEach((x) => x.classList.toggle("on", x === b)); loadLeads(); });
+let _deb; $("#leadSearch").addEventListener("input", () => { clearTimeout(_deb); _deb = setTimeout(loadLeads, 300); });
+$("#leadStage").addEventListener("change", loadLeads);
+function prefTags(p = {}) {
+  const b = [];
+  if (p.neighborhoods?.length) b.push(...p.neighborhoods.slice(0, 3));
+  if (p.bedrooms) b.push(p.bedrooms + " quartos");
+  if (p.budget_max) b.push("até " + brl(p.budget_max));
+  if (p.financing) b.push(p.financing.replace(/_/g, " "));
+  if (p.timeline_months) b.push(p.timeline_months + " meses");
+  return b.map((x) => `<span class="tag">${esc(x)}</span>`).join("");
+}
 async function loadLeads() {
   const p = new URLSearchParams();
   if ($("#leadSearch").value) p.set("q", $("#leadSearch").value);
   if ($("#leadStage").value) p.set("stage", $("#leadStage").value);
-  if ($("#leadTemp").value) p.set("temperature", $("#leadTemp").value);
+  if (tempFilter) p.set("temperature", tempFilter);
   const rows = await api("/leads?" + p);
-  $("#leadsTable tbody").innerHTML = rows.map((l) => `<tr data-id="${l.id}"><td>${esc(l.name)}${l.opted_out ? ' <span class="badge danger">opt-out</span>' : ""}</td><td class="score t-${l.temperature}">${l.score} <span class="small">${TEMP[l.temperature]}</span></td><td>${esc(STAGES[l.stage] || l.stage)}</td><td>${esc(l.source)}</td><td class="small">${esc(prefSummary(l.preferences))}</td><td class="small">${dt(l.last_contact_at)}</td></tr>`).join("");
-  document.querySelectorAll("#leadsTable tbody tr").forEach((tr) => tr.addEventListener("click", () => openLead(tr.dataset.id)));
-}
-function prefSummary(p = {}) {
-  const b = [];
-  if (p.neighborhoods?.length) b.push(p.neighborhoods.join(", "));
-  if (p.bedrooms) b.push(p.bedrooms + "q");
-  if (p.budget_max) b.push("até " + brl(p.budget_max));
-  if (p.financing) b.push(p.financing.replace(/_/g, " "));
-  if (p.timeline_months) b.push(p.timeline_months + " meses");
-  return b.join(" · ") || "—";
+  $("#leadsList").innerHTML = rows.length ? rows.map((l) => `<div class="item tap" data-lead="${l.id}">
+      <div class="head"><div><b>${esc(l.name)}</b>${l.opted_out ? ' <span class="badge danger">não contatar</span>' : ""}<div class="meta"><span>${esc(STAGES[l.stage] || l.stage)}</span><span>${esc(l.source.replace(/_/g, " "))}</span><span>contato ${ago(l.last_contact_at)}</span></div></div>
+      <div class="center"><div class="score t-${l.temperature}">${l.score}</div><div class="small t-${l.temperature}">${TEMP[l.temperature]}</div></div></div>
+      <div class="pref">${prefTags(l.preferences)}</div></div>`).join("") : '<div class="card center muted">Nenhum lead encontrado.</div>';
+  $$("[data-lead]").forEach((el) => el.addEventListener("click", () => openLead(el.dataset.lead)));
 }
 async function openLead(id) {
   const l = await api("/leads/" + id);
   const parts = l.score_breakdown?.parts || {};
-  $("#drawerBody").innerHTML = `
-    <h2>${esc(l.name)} ${l.is_fictitious ? '<span class="badge warn">fictício</span>' : ""}</h2>
-    <div class="meta muted small">${esc(l.phone)} · ${esc(l.email)} · origem ${esc(l.source)} · consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}</div>
-    <p><span class="score t-${l.temperature}">${l.score}/100 — ${esc(l.score_breakdown?.label || "")}</span> · Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b></p>
-    <div class="parts">${Object.entries(parts).map(([k, v]) => `<div class="part"><b>${esc(PARTS[k] || k)}</b> ${v.points}/${v.max}<br>${v.why.map(esc).join("<br>")}</div>`).join("")}</div>
-    <p class="small muted">${esc(l.score_breakdown?.policy || "")}</p>
-    <h3>Preferências (memória)</h3><pre class="small">${esc(JSON.stringify(l.preferences, null, 2))}</pre>
-    ${l.objections?.length ? `<p><b>Objeções:</b> ${l.objections.map(esc).join(", ")}</p>` : ""}
+  openSheet(`
+    <h1>${esc(l.name)}</h1>
+    <div class="meta muted small">${l.is_fictitious ? '<span class="badge warn">fictício</span> ' : ""}${esc(l.phone)} · ${esc(l.email)} · ${esc(l.source)}<br>Consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}${l.opted_out ? ' · <b class="err">pediu para não ser contatado</b>' : ""}</div>
+    <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b></div>
+      <details><summary>Como a nota foi calculada</summary><div class="parts">${Object.entries(parts).map(([k, v]) => `<div class="part"><b>${esc(PARTS[k] || k)}</b> ${v.points}/${v.max}<br>${v.why.map(esc).join("<br>")}</div>`).join("")}</div><p class="small muted">${esc(l.score_breakdown?.policy || "")}</p></details></div>
+    <h3>O que o cliente procura</h3><div class="pref">${prefTags(l.preferences) || '<span class="muted small">Ainda sem informações.</span>'}</div>
+    ${l.objections?.length ? `<p class="small"><b>Objeções:</b> ${l.objections.map((o) => esc(o.replace(/_/g, " "))).join(", ")}</p>` : ""}
     <h3>Imóveis recomendados</h3>
-    ${l.matches.length ? l.matches.map((m) => `<div class="item"><b>${esc(m.code)} · ${m.compatibility}%</b> — ${esc(m.title)}, ${esc(m.neighborhood)} — ${esc(m.price_fmt)}<div class="small">${m.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div>${m.attention.length ? `<div class="risk small">${m.attention.map((r) => "⚠ " + esc(r)).join("<br>")}</div>` : ""}${m.differences.length ? `<div class="small muted">${m.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div>` : ""}<div class="small muted">Custos: ${m.extra_costs.map(esc).join("; ")}</div><div class="small"><b>Próxima ação:</b> ${esc(m.next_action)}</div></div>`).join("") : '<p class="muted">Sem imóveis compatíveis (≥40%).</p>'}
-    <h3>Conversa</h3><div class="conv">${l.interactions.map((i) => `<div class="bubble ${i.direction}">${esc(i.content)}${i.flagged_injection ? '<br><span class="risk">⚠ possível instrução maliciosa — tratada como dado</span>' : ""}<small>${esc(i.author)} · ${dt(i.created_at)}</small></div>`).join("")}</div>
-    <h3>Simular mensagem recebida</h3>
-    <form id="simForm" class="row"><input id="simText" style="flex:1" placeholder="Ex.: Quero 3 quartos em Icaraí até 900 mil, financiamento, 3 meses"><button class="primary">Enviar ao SDR</button></form>
-    <h3>Ações do agente</h3>${l.actions.map((a) => `<div class="small">${dt(a.created_at)} · <b>${esc(a.type_label)}</b> · ${esc(st(a.status))} — ${esc(a.objective)}</div>`).join("") || '<p class="muted">Nenhuma.</p>'}`;
-  $("#drawer").classList.remove("hidden");
-  $("#simForm").addEventListener("submit", async (e) => {
+    ${l.matches.length ? l.matches.map((m) => `<div class="item"><div class="head"><b>${esc(m.code)} · ${esc(m.neighborhood)}</b><span class="badge ${m.compatibility >= 75 ? "ok" : ""}">${m.compatibility}%</span></div><div class="small">${esc(m.title)}: <b>${esc(m.price_fmt)}</b></div><div class="small">${m.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div>${m.attention.length ? `<div class="risk small">${m.attention.map((r) => "⚠ " + esc(r)).join("<br>")}</div>` : ""}${m.differences.length ? `<div class="small muted">${m.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div>` : ""}<div class="small muted">${m.extra_costs.map(esc).join(" · ")}</div><div class="small"><b>Próximo passo:</b> ${esc(m.next_action)}</div></div>`).join("") : '<p class="muted small">Nenhum imóvel compatível (≥40%).</p>'}
+    <h3>Conversa</h3><div class="chat">${l.interactions.map((i) => `<div class="bubble ${i.direction}">${esc(i.content)}${i.flagged_injection ? '<br><span class="risk">⚠ possível tentativa de manipulação, tratada como texto</span>' : ""}<small>${esc(i.author)} · ${dt(i.created_at)}</small></div>`).join("") || '<p class="muted small">Sem mensagens.</p>'}</div>
+    ${canOperate() ? `<div class="card"><h3>Registrar mensagem recebida</h3><p class="small muted">Use para lançar o que o cliente respondeu por outro canal (ou para testar o SDR).</p><form id="simForm" class="stack"><textarea id="simText" placeholder="Ex.: Quero 3 quartos em Icaraí até 900 mil, financiamento, 3 meses"></textarea><button class="primary">Enviar ao agente</button></form></div>` : ""}
+    <h3>Histórico de ações</h3>${l.actions.map((a) => `<div class="small">${dt(a.created_at)} · <b>${esc(a.type_label)}</b> · ${esc(st(a.status))}</div>`).join("") || '<p class="muted small">Nenhuma.</p>'}`);
+  $("#simForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
-    try { const r = await api(`/leads/${id}/inbound`, { method: "POST", body: { text: $("#simText").value } }); toast(r.opt_out ? "Opt-out registrado." : `Score ${r.score?.old}→${r.score?.new}; ${r.actions.length} ação(ões) propostas.`); openLead(id); }
+    try { const r = await api(`/leads/${id}/inbound`, { method: "POST", body: { text: $("#simText").value } }); toast(r.opt_out ? "Pedido de não contato registrado." : `Nota ${r.score?.old} → ${r.score?.new}. ${r.actions.length} ação(ões) sugerida(s).`); history.back(); setTimeout(() => openLead(id), 50); refreshPending(); }
     catch (err) { toast(err.message); }
   });
 }
-$("#drawerClose").addEventListener("click", () => $("#drawer").classList.add("hidden"));
-$("#drawer").addEventListener("click", (e) => { if (e.target.id === "drawer") $("#drawer").classList.add("hidden"); });
 
-// ---------- properties
+// ---------------------------------------------------------------- imóveis / visitas
 async function loadProps() {
   const rows = await api("/properties");
-  $("#propsTable tbody").innerHTML = rows.map((p) => `<tr><td>${esc(p.code)}</td><td>${esc(p.title)}<div class="small muted">${p.bedrooms}q · ${p.parking}v · ${p.area_m2} m² · ${esc(p.condition)}</div></td><td>${esc(p.neighborhood)}</td><td>${brl(p.price)}${p.price_history.length > 1 ? ' <span class="badge ok">preço reduzido</span>' : ""}</td><td>${brl(p.price_per_m2)}</td><td>${esc(p.status)}</td><td><button data-code="${esc(p.code)}" class="buyers">Compradores</button></td></tr>`).join("");
-  document.querySelectorAll("button.buyers").forEach((b) => b.addEventListener("click", async (e) => {
-    e.stopPropagation();
+  $("#propsList").innerHTML = rows.map((p) => `<div class="item"><div class="head"><b>${esc(p.code)} · ${esc(p.neighborhood)}</b><span class="badge ${p.status === "disponivel" ? "ok" : "warn"}">${esc(p.status)}</span></div>
+    <div class="small">${esc(p.title)}</div><div class="meta"><span>${p.bedrooms} quartos</span><span>${p.parking} vaga(s)</span><span>${p.area_m2} m²</span><span>${esc(p.condition.replace(/_/g, " "))}</span></div>
+    <div><b>${brl(p.price)}</b> <span class="small muted">${brl(p.price_per_m2)}/m²</span>${p.price_history.length > 1 ? ' <span class="badge ok">preço reduzido</span>' : ""}</div>
+    <button class="block buyers" data-code="${esc(p.code)}" style="margin-top:10px;width:100%">Ver compradores compatíveis</button></div>`).join("");
+  $$("button.buyers").forEach((b) => b.addEventListener("click", async () => {
     const list = await api(`/properties/${b.dataset.code}/buyers`);
-    $("#drawerBody").innerHTML = `<h2>Compradores compatíveis — ${esc(b.dataset.code)}</h2>` + (list.length ? list.map((x) => `<div class="item"><b>${esc(x.lead_name)}</b> · ${x.compatibility}% · score ${x.score} · ${esc(STAGES[x.stage] || x.stage)}<div class="small">${x.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div><div class="small muted">${x.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div></div>`).join("") : '<p class="muted">Nenhum comprador com compatibilidade ≥60%.</p>');
-    $("#drawer").classList.remove("hidden");
+    openSheet(`<h1>Compradores para ${esc(b.dataset.code)}</h1>` + (list.length ? list.map((x) => `<div class="item tap" data-lead="${x.lead_id}"><div class="head"><b>${esc(x.lead_name)}</b><span class="badge ok">${x.compatibility}%</span></div><div class="meta"><span>nota ${x.score}</span><span>${esc(STAGES[x.stage] || x.stage)}</span></div><div class="small">${x.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div><div class="small muted">${x.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div></div>`).join("") : '<p class="muted">Nenhum comprador com compatibilidade de 60% ou mais.</p>'));
+    $$("#sheetBody [data-lead]").forEach((el) => el.addEventListener("click", () => { history.back(); setTimeout(() => openLead(el.dataset.lead), 50); }));
   }));
 }
-
-// ---------- market
-async function loadMarket() {
-  const [m, o] = await Promise.all([api("/market"), api("/opportunities")]);
-  $("#marketHealth").textContent = (m.health.alerta || "") + ` (${m.health.pendentes_de_fonte} registro(s) pendentes de fonte; ${m.health.desatualizados} desatualizado(s)). Toda informação exibe fonte, data e confiabilidade.`;
-  $("#opps").innerHTML = o.map((x) => `<div class="item"><b>${esc(x.title)}</b> — ${esc(x.neighborhood)} · score ${x.score} · ${esc(x.status)} ${x.injection_flags ? '<span class="badge danger">conteúdo suspeito</span>' : ""}<div class="small">${Object.entries(x.breakdown || {}).map(([k, v]) => `${k}: ${v.points}/${v.max} — ${esc(v.why)}`).join("<br>")}</div><div class="small muted">Fonte: ${esc(x.source)}</div></div>`).join("") || '<p class="muted">Nenhuma.</p>';
-  $("#internal").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Bairro</th><th>Disp.</th><th>Demanda</th><th>R$/m² (carteira)</th><th>Conf.</th></tr></thead><tbody>${Object.entries(m.internal).map(([n, s]) => `<tr><td>${esc(n)}</td><td>${s.carteira_disponivel}</td><td>${s.demanda_compradores}</td><td>${s.preco_m2_medio_carteira ? brl(s.preco_m2_medio_carteira) + ` <span class="small muted">n=${s.amostra_preco_m2}</span>` : "—"}</td><td>${esc(s.confiabilidade)}</td></tr>`).join("")}</tbody></table></div><p class="small muted">Fonte: referência interna calculada sobre a carteira cadastrada — não é dado de mercado.</p>`;
+async function loadVisits() {
+  const rows = await api("/visits");
+  $("#visitsList").innerHTML = rows.length ? rows.map((v) => `<div class="item"><div class="head"><b>${dt(v.when)}</b><span class="badge">${esc(v.status)}</span></div><div>${esc(v.lead)}</div><div class="meta"><span>${esc(v.property)}</span><span>${esc(v.neighborhood)}</span></div>
+    ${v.status === "agendada" && canOperate() ? `<div class="actions-row"><button data-v="${v.id}" data-s="cancelada">Cancelar</button><button class="primary" data-v="${v.id}" data-s="realizada">Marcar realizada</button></div>` : ""}</div>`).join("") : '<div class="card center muted">Nenhuma visita.</div>';
+  $$("#visitsList [data-v]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/visits/${b.dataset.v}/status`, { method: "POST", body: { status: b.dataset.s } }); toast("Visita atualizada"); loadVisits(); } catch (e) { toast(e.message); } }));
 }
 
-// ---------- command
-const EXAMPLES = ["Quais clientes estão mais próximos de comprar?", "Encontre compradores compatíveis com NIT-001", "Quais leads precisam de follow-up hoje?", "Prepare mensagens para reativar clientes antigos", "Analise as oportunidades de captação em Icaraí", "Compare NIT-001, NIT-005 e NIT-030", "Organize minhas visitas da semana", "Identifique por que estou perdendo vendas", "Prepare um relatório comercial mensal", "Quais imóveis devo priorizar na divulgação?"];
+// ---------------------------------------------------------------- mercado
+async function loadMarket() {
+  const [m, o] = await Promise.all([api("/market"), api("/opportunities")]);
+  $("#marketHealth").textContent = (m.health.alerta ? m.health.alerta + ". " : "") + "Todo dado mostra fonte, data e confiabilidade; nada é estimado sem fonte.";
+  $("#opps").innerHTML = o.map((x) => `<div class="item"><div class="head"><b>${esc(x.title)}</b><span class="badge">${x.score} pts</span></div><div class="meta"><span>${esc(x.neighborhood)}</span><span>${esc(x.status.replace(/_/g, " "))}</span><span>fonte: ${esc(x.source)}</span></div>${x.injection_flags ? '<div class="risk">⚠ anúncio com conteúdo suspeito</div>' : ""}<details><summary>Composição da nota</summary><div class="small">${Object.entries(x.breakdown || {}).map(([k, v]) => `<b>${k.replace(/_/g, " ")}</b> ${v.points}/${v.max}: ${esc(v.why)}`).join("<br>")}</div></details></div>`).join("") || '<p class="muted small">Nenhuma.</p>';
+  $("#internal").innerHTML = Object.entries(m.internal).map(([n, s]) => `<div class="item"><div class="head"><b>${esc(n)}</b><span class="badge">${esc(s.confiabilidade)}</span></div><div class="meta"><span>${s.carteira_disponivel} disponível(is)</span><span>${s.demanda_compradores} comprador(es)</span><span>${s.preco_m2_medio_carteira ? brl(s.preco_m2_medio_carteira) + "/m² (n=" + s.amostra_preco_m2 + ")" : "sem R$/m²"}</span></div></div>`).join("") + '<p class="small muted">Referência interna calculada sobre a carteira cadastrada. Não é dado de mercado.</p>';
+}
+
+// ---------------------------------------------------------------- assistente (comando)
+const EXAMPLES = ["Quais clientes estão mais próximos de comprar?", "Quais leads precisam de follow-up hoje?", "Encontre compradores compatíveis com NIT-001", "Prepare mensagens para reativar clientes antigos", "Analise as oportunidades de captação em Icaraí", "Compare NIT-001, NIT-005 e NIT-030", "Organize minhas visitas da semana", "Identifique por que estou perdendo vendas", "Prepare um relatório comercial mensal", "Quais imóveis devo priorizar na divulgação?"];
 $("#chips").innerHTML = EXAMPLES.map((e) => `<button type="button">${esc(e)}</button>`).join("");
-$("#chips").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => { $("#cmdInput").value = b.textContent; sendCmd(); }));
+$$("#chips button").forEach((b) => b.addEventListener("click", () => { $("#cmdInput").value = b.textContent; sendCmd(); }));
 $("#cmdForm").addEventListener("submit", (e) => { e.preventDefault(); sendCmd(); });
+$("#chat").innerHTML = `<div class="bubble bot">Olá! Sou o assistente da corretora. Pergunte sobre leads, imóveis, visitas ou peça um relatório. Toque numa sugestão abaixo para começar.</div>`;
+function renderItems(items, intent) {
+  if (!items?.length) return "";
+  const rows = items.slice(0, 10).map((i) => {
+    if (i.lead_id && i.name !== undefined) return `<div class="item tap" data-lead="${i.lead_id}"><b>${esc(i.name)}</b> <span class="small muted">${i.score != null ? "nota " + i.score : ""} ${esc(STAGES[i.stage] || i.stage || "")}</span>${i.triggers?.length ? `<div class="small">${i.triggers.map(esc).join(", ")}</div>` : ""}</div>`;
+    if (i.lead_id && i.lead_name) return `<div class="item tap" data-lead="${i.lead_id}"><b>${esc(i.lead_name)}</b> <span class="badge ok">${i.compatibility}%</span></div>`;
+    if (i.lead_id && i.message) return `<div class="msg small">${esc(i.message)}</div>`;
+    if (i.code) return `<div class="item"><b>${esc(i.code)}</b> ${esc(i.neighborhood || "")} ${i.price ? "· " + brl(i.price) : ""}${i.price_per_m2 ? ` · ${brl(i.price_per_m2)}/m²` : ""}${i.why ? `<div class="small">${esc(i.why)}</div>` : ""}${i.compatible_buyers != null && !i.why ? `<div class="small">${i.compatible_buyers} comprador(es)</div>` : ""}${i.bedrooms != null ? `<div class="small muted">${i.bedrooms} quartos · ${i.area_m2} m² · ${i.parking} vaga(s) · cond. ${brl(i.condo_fee)}</div>` : ""}</div>`;
+    if (i.visit_id) return `<div class="item"><b>${dt(i.when)}</b> · ${esc(i.lead)}<div class="small muted">${esc(i.property)} · ${esc(i.neighborhood)}</div></div>`;
+    if (i.title && i.score != null) return `<div class="item"><b>${esc(i.title)}</b> · ${i.score} pts <span class="small muted">${esc(i.neighborhood || "")}</span></div>`;
+    return `<pre>${esc(JSON.stringify(i, null, 2))}</pre>`;
+  });
+  return rows.join("");
+}
 async function sendCmd() {
   const text = $("#cmdInput").value.trim(); if (!text) return;
   const chat = $("#chat");
-  chat.insertAdjacentHTML("beforeend", `<div class="q">› ${esc(text)}</div>`);
+  chat.insertAdjacentHTML("beforeend", `<div class="bubble me">${esc(text)}</div>`);
   $("#cmdInput").value = "";
   try {
     const r = await api("/command", { method: "POST", body: { text } });
-    let html = `<div>${esc(r.answer)} <span class="small muted">[intenção: ${esc(r.intent)}]</span></div>`;
+    let html = `<div class="bubble bot">${esc(r.answer)}`;
     if (r.warning) html += `<div class="risk">${esc(r.warning)}</div>`;
     if (r.findings) html += `<ul>${r.findings.map((f) => `<li>${esc(f)}</li>`).join("")}</ul><b>Recomendações</b><ul>${r.recommendations.map((f) => `<li>${esc(f)}</li>`).join("")}</ul>`;
-    if (r.items?.length) html += `<pre>${esc(JSON.stringify(r.items.slice(0, 12), null, 2))}</pre>`;
-    if (r.kpis) html += `<pre>${esc(JSON.stringify(r.kpis, null, 2))}</pre>`;
-    if (r.action_id) html += `<div class="small">Ação criada: ${esc(r.action_id)} — veja em “Ações pendentes”.</div>`;
-    chat.insertAdjacentHTML("beforeend", html);
-  } catch (e) { chat.insertAdjacentHTML("beforeend", `<div class="err">${esc(e.message)}</div>`); }
-  chat.scrollTop = chat.scrollHeight;
+    if (r.kpis) html += `<div class="small">Leads: ${r.kpis.leads_captados} · qualificados: ${r.kpis.leads_qualificados} · visitas: ${r.kpis.visitas_realizadas} · vendas: ${r.kpis.vendas_concluidas} · VGV ${brl(r.kpis.vgv)}</div>`;
+    html += renderItems(r.items, r.intent);
+    if (r.action_id) html += `<button class="primary block" data-go="approvals" style="margin-top:8px;width:100%">Revisar e aprovar</button>`;
+    chat.insertAdjacentHTML("beforeend", html + "</div>");
+    $$("#chat [data-lead]").forEach((el) => { if (!el._b) { el._b = 1; el.addEventListener("click", () => openLead(el.dataset.lead)); } });
+    refreshPending();
+  } catch (e) { chat.insertAdjacentHTML("beforeend", `<div class="bubble bot err">${esc(e.message)}</div>`); }
+  window.scrollTo(0, document.body.scrollHeight);
 }
 
-// ---------- runs
+// ---------------------------------------------------------------- execuções
 async function loadRuns() {
-  const [runs, audit] = await Promise.all([api("/agent/runs"), api("/audit?limit=80")]);
-  $("#runsList").innerHTML = runs.map((r) => `<div class="item"><div class="row between" style="margin:0"><b>Ciclo ${esc(r.id)}</b><span class="badge">${esc(st(r.status))}</span></div><div class="meta"><span>${dt(r.started_at)}</span><span>gatilho: ${esc(r.trigger)}</span><span>modo ${r.mode}</span></div>${Object.entries(r.phases || {}).map(([k, v]) => `<details><summary><b>${k.toUpperCase()}</b> — ${esc(v.objective)}</summary><pre class="small">${esc(JSON.stringify(v.result ?? v.data_used ?? v, null, 2))}</pre></details>`).join("")}${r.errors?.length ? `<div class="err">${r.errors.map(esc).join("<br>")}</div>` : ""}</div>`).join("") || '<p class="muted">Nenhuma execução ainda.</p>';
-  $("#auditTable tbody").innerHTML = audit.map((a) => `<tr><td class="small">${dt(a.ts)}</td><td>${esc(a.actor)}</td><td>${esc(a.event)}</td><td class="small">${esc(a.entity || "")} ${esc(a.entity_id || "")}</td><td class="small">${esc(JSON.stringify(a.details))}</td></tr>`).join("");
+  const [runs, audit] = await Promise.all([api("/agent/runs"), api("/audit?limit=60")]);
+  $("#runsList").innerHTML = runs.map((r) => `<div class="item"><div class="head"><b>${dt(r.started_at)}</b><span class="badge">${esc(st(r.status))}</span></div><div class="meta"><span>gatilho: ${esc(r.trigger)}</span><span>modo ${r.mode}</span><span>${r.summary?.acoes_criadas ?? 0} ação(ões)</span></div>${Object.entries(r.phases || {}).map(([k, v]) => `<details><summary><b>${k.toUpperCase()}</b>: ${esc(v.objective)}</summary><pre>${esc(JSON.stringify(v.result ?? v.data_used ?? v, null, 2))}</pre></details>`).join("")}${r.errors?.length ? `<div class="err">${r.errors.map(esc).join("<br>")}</div>` : ""}</div>`).join("") || '<div class="card center muted">Nenhuma execução ainda.</div>';
+  $("#auditList").innerHTML = audit.map((a) => `<div class="item small"><b>${esc(a.event)}</b> · ${esc(a.actor)}<div class="muted">${dt(a.ts)} ${esc(a.entity || "")}</div></div>`).join("");
 }
 
-// ---------- settings
+// ---------------------------------------------------------------- configurações
 async function loadSettings() {
   const h = await loadStatus();
-  $("#modes").innerHTML = `<div class="modes">${Object.entries(MODES).map(([k, [n, d]]) => `<label><input type="radio" name="mode" value="${k}" ${+k === h.mode ? "checked" : ""}> <b>Modo ${k} — ${n}</b><br><span class="small muted">${d}</span></label>`).join("")}</div><p class="small muted">Sempre exigem aprovação: primeiro contato de prospecção, campanhas, preços, descontos, compromissos financeiros, propostas vinculantes, anúncios, contratos e exclusão de dados.</p>`;
-  document.querySelectorAll('input[name="mode"]').forEach((r) => r.addEventListener("change", async () => { try { await api("/settings/mode", { method: "POST", body: { mode: +r.value } }); toast("Modo alterado"); loadStatus(); } catch (e) { toast(e.message); } }));
+  const isAdmin = ME?.role === "admin";
+  $$(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdmin));
+  $("#modes").innerHTML = `<div class="modes">${Object.entries(MODES).map(([k, [n, d]]) => `<label><input type="radio" name="mode" value="${k}" ${+k === h.mode ? "checked" : ""} ${isAdmin ? "" : "disabled"}><span><b>${k}. ${n}</b><br><span class="small muted">${d}</span></span></label>`).join("")}</div><p class="small muted">Sempre pedem aprovação: prospecção, campanhas, preços, descontos, propostas, contratos e exclusão de dados.${isAdmin ? "" : " Somente o administrador altera o modo."}</p>`;
+  $$('input[name="mode"]').forEach((r) => r.addEventListener("change", async () => { try { await api("/settings/mode", { method: "POST", body: { mode: +r.value } }); toast("Modo alterado"); loadStatus(); } catch (e) { toast(e.message); } }));
   const ks = h.kill_switch.active;
-  $("#kill").innerHTML = ks ? `<p class="err">ATIVA${h.kill_switch.reason ? ": " + esc(h.kill_switch.reason) : ""}</p><button class="primary" id="ksBtn">Desativar interrupção</button>` : `<button class="danger" id="ksBtn">Interromper agora</button>`;
-  $("#ksBtn").addEventListener("click", async () => { const reason = ks ? null : prompt("Motivo (opcional):"); try { await api("/settings/kill-switch", { method: "POST", body: { active: !ks, reason } }); toast(ks ? "Interrupção desativada" : "Interrupção ativada"); loadSettings(); } catch (e) { toast(e.message); } });
-  $("#integrations").innerHTML = Object.entries(h.integrations).map(([k, v]) => `<div>${k}: <b>${v}</b>${v === "mock" ? ' <span class="small muted">(sem credenciais — nada é enviado para fora)</span>' : ""}</div>`).join("") + `<div>IA: <b>${h.llm}</b></div>`;
-  $("#adminToken").value = token();
+  $("#kill").innerHTML = !isAdmin ? `<p class="small">${ks ? '<b class="err">ATIVA</b>' : "Inativa"}. Somente o administrador altera.</p>` : ks ? `<p class="err">ATIVA${h.kill_switch.reason ? ": " + esc(h.kill_switch.reason) : ""}</p><button class="primary block" id="ksBtn" style="width:100%">Desativar interrupção</button>` : `<button class="danger big" id="ksBtn" style="width:100%">⛔ Interromper agora</button>`;
+  $("#ksBtn")?.addEventListener("click", async () => { const reason = ks ? null : prompt("Motivo (opcional):"); if (!ks && reason === null) return; try { await api("/settings/kill-switch", { method: "POST", body: { active: !ks, reason } }); toast(ks ? "Interrupção desativada" : "Interrupção ativada"); loadSettings(); } catch (e) { toast(e.message); } });
+  const names = { whatsapp: "WhatsApp", crm: "CRM", calendar: "Agenda" };
+  $("#integrations").innerHTML = Object.entries(h.integrations).map(([k, v]) => `<div class="small">${names[k] || k}: <span class="badge ${v === "mock" ? "warn" : "ok"}">${v === "mock" ? "simulado (nada é enviado)" : v}</span></div>`).join("") + `<div class="small">Redação por IA: <span class="badge ${h.llm === "mock" ? "warn" : "ok"}">${h.llm === "mock" ? "modelos de texto prontos" : "Claude API"}</span></div>`;
+  if (isAdmin) {
+    const us = await api("/users");
+    $("#usersList").innerHTML = us.map((u) => `<div class="item small"><div class="head"><b>${esc(u.name)}</b><span class="badge ${u.active ? "" : "danger"}">${esc(u.role)}${u.active ? "" : " · inativo"}</span></div><div class="muted">${esc(u.email)} · último acesso ${u.last_login_at ? dt(u.last_login_at) : "nunca"}</div>${u.active && u.id !== ME.id ? `<div class="actions-row"><button data-reset="${u.id}">Redefinir senha</button><button data-deact="${u.id}">Desativar</button></div>` : ""}</div>`).join("");
+    $$("[data-reset]").forEach((b) => b.addEventListener("click", async () => { const pw = prompt("Nova senha provisória (mín. 10 caracteres). Informe ao usuário e peça que troque no primeiro acesso:"); if (!pw) return; try { await api(`/users/${b.dataset.reset}/password`, { method: "POST", body: { new_password: pw } }); toast("Senha redefinida"); } catch (e) { toast(e.message); } }));
+    $$("[data-deact]").forEach((b) => b.addEventListener("click", async () => { if (!confirm("Desativar este usuário?")) return; try { await api(`/users/${b.dataset.deact}/deactivate`, { method: "POST" }); loadSettings(); } catch (e) { toast(e.message); } }));
+  }
 }
-$("#adminToken").addEventListener("change", (e) => { try { localStorage.setItem("adminToken", e.target.value); } catch {} toast("Token salvo neste navegador"); });
+$("#pwForm").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/auth/password", { method: "POST", body: { current_password: $("#pwCur").value, new_password: $("#pwNew").value } }); e.target.reset(); toast("Senha alterada"); } catch (err) { toast(err.message); } });
+$("#userForm").addEventListener("submit", async (e) => { e.preventDefault(); try { await api("/users", { method: "POST", body: { name: $("#uName").value, email: $("#uEmail").value, password: $("#uPass").value, role: $("#uRole").value } }); e.target.reset(); toast("Usuário criado"); loadSettings(); } catch (err) { toast(err.message); } });
+$("#purgeBtn").addEventListener("click", async () => {
+  const c = prompt('Isso apaga TODOS os dados fictícios de demonstração. Para confirmar, digite: APAGAR DADOS FICTICIOS');
+  if (c === null) return;
+  try { const r = await api("/admin/purge-fictitious", { method: "POST", body: { confirm: c } }); toast(`Removidos: ${r.leads} leads, ${r.properties} imóveis, ${r.opportunities} oportunidades.`); refreshPending(); } catch (e) { toast(e.message); }
+});
 
-// ---------- init
+// ---------------------------------------------------------------- instalação (PWA)
+let installEvt = null;
+window.addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); installEvt = e; $("#installBtn").classList.remove("hidden"); });
+$("#installBtn").addEventListener("click", async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $("#installBtn").classList.add("hidden"); });
+if ("serviceWorker" in navigator) window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
+
+// ---------------------------------------------------------------- início
+async function start() {
+  $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
+  $("#whoami").textContent = `${ME.name} (${ME.email}) · perfil ${ME.role}`;
+  if (!Object.keys(STAGES).length) {
+    const sts = await api("/stages"); sts.forEach((s) => (STAGES[s.key] = s.label));
+    $("#leadStage").insertAdjacentHTML("beforeend", sts.map((s) => `<option value="${s.key}">${s.label}</option>`).join(""));
+  }
+  await loadStatus();
+  const v = location.hash.slice(1);
+  go(LOADERS[v] ? v : "home", false);
+  history.replaceState({ view: LOADERS[v] ? v : "home" }, "", location.hash || "#home");
+  refreshPending();
+}
 (async function init() {
-  try {
-    const st = await api("/stages");
-    st.forEach((s) => (STAGES[s.key] = s.label));
-    $("#leadStage").insertAdjacentHTML("beforeend", st.map((s) => `<option value="${s.key}">${s.label}</option>`).join(""));
-    await loadStatus();
-    let tab = "overview"; try { tab = localStorage.getItem("tab") || "overview"; } catch {}
-    openTab(tab);
-    const pend = await api("/actions?status=pending_approval&limit=500"); $("#pendingCount").textContent = pend.length;
-  } catch (e) { toast("Erro ao carregar: " + e.message); }
+  try { ME = await api("/auth/me"); await start(); } catch { showLogin(); }
 })();

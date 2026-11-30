@@ -3,7 +3,7 @@ from __future__ import annotations
 import hmac
 from datetime import datetime
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -11,25 +11,38 @@ from sqlalchemy.orm import Session
 from ..agents import analyst, command, executor, hunter, market, negotiation, orchestrator, property_agent, sdr
 from ..agents.base import propose
 from ..config import settings
-from ..core import permissions, queue, state
+from ..core import auth, permissions, queue, state
 from ..core.audit import audit
 from ..core.security import mask_email, mask_phone
 from ..db import get_session, utcnow
 from ..integrations.channels import get_integrations, verify_meta_signature
 from ..integrations.llm import get_llm
-from ..models import STAGES, Action, AgentRun, AuditLog, Interaction, Lead, Opportunity, Property, Task, Visit
+from ..models import STAGES, Action, AgentRun, AuditLog, Interaction, Lead, Opportunity, Property, Task, User, Visit
 from ..services import pipeline, scoring
 from ..services.matching import match
 
 
-def require_admin(x_admin_token: str | None = Header(default=None)):
-    """Se ADMIN_TOKEN estiver definido, exige o header X-Admin-Token em rotas de escrita."""
-    if settings.admin_token and not hmac.compare_digest(x_admin_token or "", settings.admin_token):
-        raise HTTPException(401, "Token administrativo inválido")
-    return "corretora"
+def operator(user: User = Depends(auth.can_operate)) -> str:
+    return user.email
 
 
-api = APIRouter(prefix="/api")
+def admin_actor(user: User = Depends(auth.admin_only)) -> str:
+    return user.email
+
+
+def require_webhook_secret(x_webhook_secret: str | None = Header(default=None)):
+    """Formulários, n8n e parceiros enviam o segredo compartilhado WEBHOOK_SECRET."""
+    if not settings.webhook_secret:
+        raise HTTPException(503, "WEBHOOK_SECRET não configurado no servidor")
+    if not hmac.compare_digest(x_webhook_secret or "", settings.webhook_secret):
+        raise HTTPException(401, "Segredo do webhook inválido")
+    return "webhook"
+
+
+# Rotas públicas: saúde mínima, login e webhooks (cada um com sua própria autenticação)
+public = APIRouter(prefix="/api")
+# Todas as demais exigem usuário autenticado
+api = APIRouter(prefix="/api", dependencies=[Depends(auth.current_user)])
 DB = Depends(get_session)
 
 
@@ -78,8 +91,13 @@ def action_out(a: Action, session: Session | None = None) -> dict:
 
 
 # ------------------------------------------------------------------ sistema
-@api.get("/health")
-def health(session: Session = DB):
+@public.get("/health")
+def health():
+    return {"ok": True}
+
+
+@api.get("/status")
+def status(session: Session = DB):
     return {"ok": True, "mode": state.mode(session), "kill_switch": state.get(session, "kill_switch"),
             "integrations": get_integrations().status(), "llm": get_llm().name, "time": utcnow().isoformat()}
 
@@ -89,7 +107,7 @@ class ModeIn(BaseModel):
 
 
 @api.post("/settings/mode")
-def set_mode(body: ModeIn, session: Session = DB, actor=Depends(require_admin)):
+def set_mode(body: ModeIn, session: Session = DB, actor=Depends(admin_actor)):
     state.put(session, "mode", {"value": body.mode})
     audit(session, actor, "mode_changed", details_mode=body.mode)
     return {"mode": body.mode}
@@ -101,7 +119,7 @@ class KillIn(BaseModel):
 
 
 @api.post("/settings/kill-switch")
-def kill_switch(body: KillIn, session: Session = DB, actor=Depends(require_admin)):
+def kill_switch(body: KillIn, session: Session = DB, actor=Depends(admin_actor)):
     state.put(session, "kill_switch", {"active": body.active, "reason": body.reason})
     audit(session, actor, "kill_switch", active=body.active, reason=body.reason)
     return state.get(session, "kill_switch")
@@ -117,7 +135,7 @@ class SettingIn(BaseModel):
 
 
 @api.put("/settings/{key}")
-def put_setting(key: str, body: SettingIn, session: Session = DB, actor=Depends(require_admin)):
+def put_setting(key: str, body: SettingIn, session: Session = DB, actor=Depends(admin_actor)):
     if key not in state.DEFAULTS or key in {"mode", "kill_switch"}:
         raise HTTPException(400, "Configuração inválida")
     if key == "auto_allowed":
@@ -190,7 +208,7 @@ class LeadIn(BaseModel):
 
 
 @api.post("/leads")
-def create_lead(body: LeadIn, session: Session = DB, actor=Depends(require_admin)):
+def create_lead(body: LeadIn, session: Session = DB, actor=Depends(operator)):
     return hunter.ingest_lead(session, body.model_dump())
 
 
@@ -202,7 +220,7 @@ class StageIn(BaseModel):
 
 
 @api.post("/leads/{lead_id}/stage")
-def change_stage(lead_id: str, body: StageIn, session: Session = DB, actor=Depends(require_admin)):
+def change_stage(lead_id: str, body: StageIn, session: Session = DB, actor=Depends(operator)):
     lead = session.get(Lead, lead_id)
     if not lead:
         raise HTTPException(404)
@@ -224,7 +242,7 @@ class InboundIn(BaseModel):
 
 
 @api.post("/leads/{lead_id}/inbound")
-def simulate_inbound(lead_id: str, body: InboundIn, session: Session = DB, actor=Depends(require_admin)):
+def simulate_inbound(lead_id: str, body: InboundIn, session: Session = DB, actor=Depends(operator)):
     """Registra mensagem recebida (simulação/integração) e dispara o SDR."""
     lead = session.get(Lead, lead_id)
     if not lead:
@@ -241,7 +259,7 @@ def lead_score(lead_id: str, session: Session = DB):
 
 
 @api.post("/leads/{lead_id}/delete-request")
-def delete_request(lead_id: str, session: Session = DB, actor=Depends(require_admin)):
+def delete_request(lead_id: str, session: Session = DB, actor=Depends(operator)):
     """Solicitação de exclusão (LGPD) — gera ação 'delete_data' que exige aprovação."""
     lead = session.get(Lead, lead_id)
     if not lead:
@@ -281,7 +299,7 @@ class PropertyIn(BaseModel):
 
 
 @api.post("/properties")
-def create_property(body: PropertyIn, session: Session = DB, actor=Depends(require_admin)):
+def create_property(body: PropertyIn, session: Session = DB, actor=Depends(operator)):
     if session.scalar(select(Property).where(Property.code == body.code)):
         raise HTTPException(409, "Código já cadastrado")
     data = body.model_dump()
@@ -309,7 +327,7 @@ class PriceIn(BaseModel):
 
 
 @api.post("/properties/{pid}/price-change")
-def request_price_change(pid: str, body: PriceIn, session: Session = DB, actor=Depends(require_admin)):
+def request_price_change(pid: str, body: PriceIn, session: Session = DB, actor=Depends(operator)):
     p = session.get(Property, pid)
     if not p:
         raise HTTPException(404)
@@ -320,7 +338,7 @@ def request_price_change(pid: str, body: PriceIn, session: Session = DB, actor=D
 
 
 @api.post("/properties/{pid}/confirm-availability")
-def confirm_availability(pid: str, session: Session = DB, actor=Depends(require_admin)):
+def confirm_availability(pid: str, session: Session = DB, actor=Depends(operator)):
     p = session.get(Property, pid)
     if not p:
         raise HTTPException(404)
@@ -355,7 +373,7 @@ class DecisionIn(BaseModel):
 
 
 @api.post("/actions/{action_id}/decision")
-def decide(action_id: str, body: DecisionIn, session: Session = DB, actor=Depends(require_admin)):
+def decide(action_id: str, body: DecisionIn, session: Session = DB, actor=Depends(operator)):
     a = session.get(Action, action_id)
     if not a:
         raise HTTPException(404)
@@ -383,7 +401,7 @@ def decide(action_id: str, body: DecisionIn, session: Session = DB, actor=Depend
 
 # ------------------------------------------------------------------ agentes
 @api.post("/agent/cycle")
-def agent_cycle(session: Session = DB, actor=Depends(require_admin)):
+def agent_cycle(session: Session = DB, actor=Depends(operator)):
     run = orchestrator.run_cycle(session, trigger="manual")
     return {"id": run.id, "status": run.status, "phases": run.phases, "summary": run.summary, "errors": run.errors}
 
@@ -401,7 +419,7 @@ class CommandIn(BaseModel):
 
 
 @api.post("/command")
-def run_command(body: CommandIn, session: Session = DB, actor=Depends(require_admin)):
+def run_command(body: CommandIn, session: Session = DB, actor=Depends(operator)):
     audit(session, actor, "command", text=body.text[:200])
     return command.execute(session, body.text)
 
@@ -415,7 +433,7 @@ class NegotiationIn(BaseModel):
 
 
 @api.post("/negotiation/analyze")
-def negotiation_analyze(body: NegotiationIn, session: Session = DB, actor=Depends(require_admin)):
+def negotiation_analyze(body: NegotiationIn, session: Session = DB, actor=Depends(operator)):
     lead, p = session.get(Lead, body.lead_id), session.get(Property, body.property_id)
     if not lead or not p:
         raise HTTPException(404)
@@ -438,7 +456,7 @@ class MarketImportIn(BaseModel):
 
 
 @api.post("/market/import")
-def market_import(body: MarketImportIn, session: Session = DB, actor=Depends(require_admin)):
+def market_import(body: MarketImportIn, session: Session = DB, actor=Depends(operator)):
     return market.import_data(session, body.rows, actor)
 
 
@@ -469,7 +487,7 @@ class VisitDoneIn(BaseModel):
 
 
 @api.post("/visits/{vid}/status")
-def visit_status(vid: str, body: VisitDoneIn, session: Session = DB, actor=Depends(require_admin)):
+def visit_status(vid: str, body: VisitDoneIn, session: Session = DB, actor=Depends(operator)):
     v = session.get(Visit, vid)
     if not v:
         raise HTTPException(404)
@@ -503,7 +521,7 @@ class TaskIn(BaseModel):
 
 
 @api.post("/tasks")
-def create_task(body: TaskIn, session: Session = DB, actor=Depends(require_admin)):
+def create_task(body: TaskIn, session: Session = DB, actor=Depends(operator)):
     if body.kind not in orchestrator.task_handlers():
         raise HTTPException(400, "Tipo de tarefa desconhecido")
     t = queue.enqueue(session, body.kind, body.payload, dedupe_key=body.dedupe_key, run_after=body.run_after)
@@ -511,8 +529,8 @@ def create_task(body: TaskIn, session: Session = DB, actor=Depends(require_admin
 
 
 # ------------------------------------------------------------------ webhooks (fontes autorizadas)
-@api.post("/webhooks/lead")
-def webhook_lead(body: LeadIn, session: Session = DB, actor=Depends(require_admin)):
+@public.post("/webhooks/lead")
+def webhook_lead(body: LeadIn, session: Session = DB, actor=Depends(require_webhook_secret)):
     """Formulários, landing pages, Meta/Google Lead Ads (via n8n ou integração oficial)."""
     return hunter.ingest_lead(session, body.model_dump())
 
@@ -534,12 +552,12 @@ class ListingIn(BaseModel):
     features: list[str] = Field(default_factory=list)
 
 
-@api.post("/webhooks/listing")
-def webhook_listing(body: ListingIn, session: Session = DB, actor=Depends(require_admin)):
+@public.post("/webhooks/listing")
+def webhook_listing(body: ListingIn, session: Session = DB, actor=Depends(require_webhook_secret)):
     return hunter.ingest_listing(session, body.model_dump())
 
 
-@api.get("/webhooks/whatsapp")
+@public.get("/webhooks/whatsapp")
 def whatsapp_verify(request: Request):
     p = request.query_params
     if settings.whatsapp_verify_token and p.get("hub.mode") == "subscribe" and \
@@ -548,7 +566,7 @@ def whatsapp_verify(request: Request):
     raise HTTPException(403)
 
 
-@api.post("/webhooks/whatsapp")
+@public.post("/webhooks/whatsapp")
 async def whatsapp_inbound(request: Request, session: Session = DB):
     body = await request.body()
     if not verify_meta_signature(body, request.headers.get("X-Hub-Signature-256")):
@@ -577,3 +595,160 @@ def flagged(session: Session = DB):
                            .order_by(Interaction.created_at.desc()).limit(50)).all()
     return [{"id": i.id, "lead_id": i.lead_id, "content": i.content, "created_at": i.created_at.isoformat()}
             for i in rows]
+
+
+# ------------------------------------------------------------------ autenticação e usuários
+class LoginIn(BaseModel):
+    email: str
+    password: str
+
+
+def _set_cookie(resp: Response, token: str):
+    resp.set_cookie(auth.COOKIE, token, httponly=True, secure=settings.cookie_secure, samesite="lax",
+                    max_age=settings.session_hours * 3600, path="/")
+
+
+@public.post("/auth/login")
+def login(body: LoginIn, request: Request, response: Response, session: Session = DB):
+    email = body.email.strip().lower()
+    key = f"{request.client.host if request.client else '?'}|{email}"
+    if not auth.login_allowed(key):
+        raise HTTPException(429, "Muitas tentativas. Aguarde alguns minutos.")
+    user = session.scalar(select(User).where(User.email == email))
+    if not user or not user.active or not auth.verify_password(body.password, user.password_hash):
+        auth.register_failure(key)
+        audit(session, email, "login_failed")
+        raise HTTPException(401, "E-mail ou senha inválidos")
+    auth.reset_failures(key)
+    auth.touch_login(user)
+    audit(session, user.email, "login")
+    _set_cookie(response, auth.make_token(user))
+    return {"user": user_out(user)}
+
+
+@public.post("/auth/logout")
+def logout(response: Response):
+    response.delete_cookie(auth.COOKIE, path="/")
+    return {"ok": True}
+
+
+def user_out(u: User) -> dict:
+    return {"id": u.id, "email": u.email, "name": u.name, "role": u.role, "active": u.active,
+            "last_login_at": u.last_login_at.isoformat() if u.last_login_at else None}
+
+
+@api.get("/auth/me")
+def me(user: User = Depends(auth.current_user)):
+    return user_out(user)
+
+
+class PasswordIn(BaseModel):
+    current_password: str
+    new_password: str
+
+
+@api.post("/auth/password")
+def change_password(body: PasswordIn, response: Response, session: Session = DB,
+                    user: User = Depends(auth.current_user)):
+    if not auth.verify_password(body.current_password, user.password_hash):
+        raise HTTPException(400, "Senha atual incorreta")
+    err = auth.validate_password_strength(body.new_password)
+    if err:
+        raise HTTPException(400, err)
+    user.password_hash = auth.hash_password(body.new_password)
+    user.token_version += 1  # encerra as outras sessões
+    audit(session, user.email, "password_changed")
+    _set_cookie(response, auth.make_token(user))
+    return {"ok": True}
+
+
+class UserIn(BaseModel):
+    email: str
+    name: str
+    password: str
+    role: str = "corretora"
+
+
+@api.get("/users")
+def list_users(session: Session = DB, actor=Depends(admin_actor)):
+    return [user_out(u) for u in session.scalars(select(User).order_by(User.created_at)).all()]
+
+
+@api.post("/users")
+def create_user(body: UserIn, session: Session = DB, actor=Depends(admin_actor)):
+    if body.role not in {"admin", "corretora", "assistente"}:
+        raise HTTPException(400, "Perfil inválido")
+    err = auth.validate_password_strength(body.password)
+    if err:
+        raise HTTPException(400, err)
+    email = body.email.strip().lower()
+    if session.scalar(select(User).where(User.email == email)):
+        raise HTTPException(409, "E-mail já cadastrado")
+    u = User(email=email, name=body.name, role=body.role, password_hash=auth.hash_password(body.password))
+    session.add(u)
+    session.flush()
+    audit(session, actor, "user_created", "user", u.id, role=body.role)
+    return user_out(u)
+
+
+class ResetIn(BaseModel):
+    new_password: str
+
+
+@api.post("/users/{uid}/password")
+def admin_reset_password(uid: str, body: ResetIn, session: Session = DB, actor=Depends(admin_actor)):
+    """Administrador define uma senha provisória (ex.: usuário esqueceu a senha). Encerra as sessões dele."""
+    u = session.get(User, uid)
+    if not u:
+        raise HTTPException(404)
+    err = auth.validate_password_strength(body.new_password)
+    if err:
+        raise HTTPException(400, err)
+    u.password_hash = auth.hash_password(body.new_password)
+    u.token_version += 1
+    audit(session, actor, "password_reset", "user", u.id)
+    return user_out(u)
+
+
+@api.post("/users/{uid}/deactivate")
+def deactivate_user(uid: str, session: Session = DB, actor=Depends(admin_actor)):
+    u = session.get(User, uid)
+    if not u:
+        raise HTTPException(404)
+    if u.email == actor:
+        raise HTTPException(400, "Você não pode desativar a si mesmo")
+    u.active = False
+    u.token_version += 1
+    audit(session, actor, "user_deactivated", "user", u.id)
+    return user_out(u)
+
+
+class PurgeIn(BaseModel):
+    confirm: str
+
+
+@api.post("/admin/purge-fictitious")
+def purge_fictitious(body: PurgeIn, session: Session = DB, actor=Depends(admin_actor)):
+    """Remove a base FICTÍCIA de demonstração antes de começar a operar com dados reais."""
+    if body.confirm != "APAGAR DADOS FICTICIOS":
+        raise HTTPException(400, "Confirmação inválida")
+    from ..models import Opportunity as Opp
+    leads = session.scalars(select(Lead).where(Lead.is_fictitious.is_(True))).all()
+    props = session.scalars(select(Property).where(Property.is_fictitious.is_(True))).all()
+    opps = session.scalars(select(Opp).where(Opp.is_fictitious.is_(True))).all()
+    lead_ids, prop_ids = {x.id for x in leads}, {x.id for x in props}
+    for a in session.scalars(select(Action)).all():
+        if a.lead_id in lead_ids or a.property_id in prop_ids or \
+                (a.payload or {}).get("opportunity_id") in {o.id for o in opps}:
+            session.delete(a)
+    for v in session.scalars(select(Visit)).all():
+        if v.lead_id in lead_ids or v.property_id in prop_ids:
+            session.delete(v)
+    from ..models import OutboundMessage
+    for m in session.scalars(select(OutboundMessage).where(OutboundMessage.lead_id.in_(lead_ids))).all():
+        session.delete(m)
+    session.flush()
+    for x in [*opps, *leads, *props]:
+        session.delete(x)
+    audit(session, actor, "fictitious_purged", leads=len(leads), properties=len(props), opportunities=len(opps))
+    return {"leads": len(leads), "properties": len(props), "opportunities": len(opps)}
