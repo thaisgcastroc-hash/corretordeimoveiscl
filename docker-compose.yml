@@ -1,0 +1,32 @@
+# Sobe PostgreSQL (com pgvector disponível para a Fase 4) + backend/painel.
+# Uso: cp .env.example .env && docker compose up --build   -> http://localhost:8000
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    environment:
+      POSTGRES_DB: imobiliaria
+      POSTGRES_USER: imob
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-troque-esta-senha}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imob -d imobiliaria"]
+      interval: 5s
+      retries: 10
+    ports:
+      - "127.0.0.1:5432:5432"   # apenas local
+
+  app:
+    build: ./backend
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql+psycopg://imob:${POSTGRES_PASSWORD:-troque-esta-senha}@db:5432/imobiliaria
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
+
+volumes:
+  pgdata:

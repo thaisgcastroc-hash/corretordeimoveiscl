@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inteligência Comercial — Niterói</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <strong>Inteligência Comercial</strong><span class="muted">Niterói · RJ</span>
+  </div>
+  <div class="status" id="status"></div>
+</header>
+<div id="fict" class="banner hidden">Atenção: o sistema contém <b>dados FICTÍCIOS de teste</b>. Métricas exibidas não são resultados reais.</div>
+<nav class="tabs" id="tabs">
+  <button data-tab="overview" class="active">Visão geral</button>
+  <button data-tab="approvals">Ações pendentes <span id="pendingCount" class="pill">0</span></button>
+  <button data-tab="leads">Leads</button>
+  <button data-tab="properties">Imóveis</button>
+  <button data-tab="market">Mercado & captação</button>
+  <button data-tab="command">Comando</button>
+  <button data-tab="runs">Execuções</button>
+  <button data-tab="settings">Configurações</button>
+</nav>
+<main>
+  <section id="overview" class="tab active">
+    <div class="row between"><h2>Visão geral</h2><button class="primary" id="runCycle">Executar ciclo do agente</button></div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid2">
+      <div class="card"><h3>Funil e conversão por etapa</h3><div id="funnel"></div></div>
+      <div class="card"><h3>Diagnóstico do Agente Analista</h3><div id="bottlenecks"></div></div>
+      <div class="card"><h3>Origem dos melhores leads</h3><div id="sources"></div></div>
+      <div class="card"><h3>Motivos de perda</h3><div id="losses"></div></div>
+      <div class="card"><h3>Imóveis mais procurados</h3><div id="topProps"></div></div>
+      <div class="card"><h3>Oportunidades de reativação</h3><div id="reactivation"></div></div>
+    </div>
+  </section>
+
+  <section id="approvals" class="tab">
+    <div class="row between"><h2>Ações pendentes de aprovação</h2>
+      <select id="actionFilter"><option value="pending_approval">Pendentes</option><option value="approved">Aprovadas (aguardando execução)</option><option value="executed">Executadas</option><option value="blocked">Bloqueadas</option><option value="rejected">Rejeitadas</option><option value="failed">Falhas</option><option value="recorded">Recomendações (Modo 1)</option></select>
+    </div>
+    <div id="actionsList" class="list"></div>
+  </section>
+
+  <section id="leads" class="tab">
+    <div class="row between"><h2>Leads</h2>
+      <div class="row"><input id="leadSearch" placeholder="Buscar nome"><select id="leadStage"><option value="">Todas as etapas</option></select>
+      <select id="leadTemp"><option value="">Todas</option><option value="prioritario">Prioritário</option><option value="quente">Quente</option><option value="morno">Morno</option><option value="frio">Frio</option></select></div>
+    </div>
+    <div class="table-wrap"><table id="leadsTable"><thead><tr><th>Nome</th><th>Score</th><th>Etapa</th><th>Origem</th><th>Preferências</th><th>Último contato</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="properties" class="tab">
+    <h2>Carteira de imóveis</h2>
+    <div class="table-wrap"><table id="propsTable"><thead><tr><th>Código</th><th>Imóvel</th><th>Bairro</th><th>Preço</th><th>R$/m²</th><th>Status</th><th></th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="market" class="tab">
+    <h2>Mercado & captação</h2>
+    <div id="marketHealth" class="note"></div>
+    <div class="grid2">
+      <div class="card"><h3>Oportunidades de captação</h3><div id="opps"></div></div>
+      <div class="card"><h3>Referência interna por bairro</h3><div id="internal"></div></div>
+    </div>
+  </section>
+
+  <section id="command" class="tab">
+    <h2>Interface de comando</h2>
+    <div class="chips" id="chips"></div>
+    <div id="chat" class="chat"></div>
+    <form id="cmdForm" class="row"><input id="cmdInput" placeholder="Ex.: Quais clientes estão mais próximos de comprar?" autocomplete="off"><button class="primary">Enviar</button></form>
+  </section>
+
+  <section id="runs" class="tab">
+    <h2>Execuções do agente</h2>
+    <div id="runsList" class="list"></div>
+    <h3>Auditoria</h3>
+    <div class="table-wrap"><table id="auditTable"><thead><tr><th>Quando</th><th>Ator</th><th>Evento</th><th>Entidade</th><th>Detalhes</th></tr></thead><tbody></tbody></table></div>
+  </section>
+
+  <section id="settings" class="tab">
+    <h2>Configurações e segurança</h2>
+    <div class="grid2">
+      <div class="card"><h3>Modo operacional</h3><div id="modes"></div></div>
+      <div class="card danger"><h3>Interrupção emergencial</h3><p>Bloqueia imediatamente qualquer execução automática e aborta os ciclos do agente.</p><div id="kill"></div></div>
+      <div class="card"><h3>Integrações</h3><div id="integrations"></div></div>
+      <div class="card"><h3>Token administrativo</h3><p class="muted">Necessário se ADMIN_TOKEN estiver definido no servidor. Fica salvo apenas neste navegador.</p><input id="adminToken" type="password" placeholder="X-Admin-Token"></div>
+    </div>
+  </section>
+</main>
+
+<div id="drawer" class="drawer hidden"><div class="drawer-inner"><button class="close" id="drawerClose">×</button><div id="drawerBody"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

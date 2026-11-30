@@ -1,0 +1,57 @@
+# Segurança, privacidade e conformidade
+
+## Princípios
+
+1. **O agente apoia a corretora**; não é profissional habilitado independente. Decisões comerciais vinculantes são sempre humanas (sistema COFECI-CRECI).
+2. **Conteúdo externo é dado, nunca instrução.**
+3. **Nada é inventado**: preços, imóveis, características, disponibilidade e projeções vêm apenas do banco ou de fontes declaradas.
+4. **Ação externa só depois do Supervisor**, e as ações críticas só com aprovação humana.
+
+## Permissões e supervisão humana
+
+- Modo padrão: **2, Copiloto**. A mudança de modo é auditada.
+- Sempre exigem aprovação, em qualquer modo: primeiro contato de prospecção, campanhas, alteração de preço, desconto, compromisso financeiro, proposta vinculante, publicação de anúncio, contrato, exclusão de dados e abordagem de captação. A API recusa pré-autorizar esses tipos (`PUT /api/settings/auto_allowed` → 400).
+- **Interrupção emergencial** (kill switch): aborta ciclos e impede qualquer execução automática; ações aprovadas ficam retidas até a desativação.
+- `ADMIN_TOKEN`: quando definido, todas as rotas de escrita exigem `X-Admin-Token` (comparação em tempo constante).
+- Antes de cada envio, a ação é revalidada (opt-out, limites, kill switch), porque as condições podem mudar entre aprovação e envio.
+
+## LGPD
+
+| Requisito | Implementação |
+|---|---|
+| Base legal / consentimento | `consent`, `consent_source` e `consent_at` por lead. Sem consentimento e sem conversa iniciada pelo lead, qualquer mensagem exige aprovação humana com a nota "exige base legal". Reativação e campanhas consideram apenas leads com consentimento. |
+| Origem dos dados | `source` obrigatório; só fontes em `AUTHORIZED_SOURCES`. Não há scraping, listas compradas nem dados vazados. |
+| Oposição / descadastramento | Mensagens como "SAIR" ou "não quero mais receber" marcam opt-out na hora, cancelam ações pendentes e bloqueiam contatos futuros. A detecção evita falsos positivos como "quero sair do aluguel". Toda mensagem de reativação oferece "responda SAIR". |
+| Minimização e exposição | A API e o painel mostram telefone e e-mail mascarados. Logs estruturados não registram conteúdo de mensagens nem contatos. |
+| Eliminação | `POST /api/leads/{id}/delete-request` cria uma ação `delete_data` (aprovação obrigatória) que anonimiza nome, contatos, preferências e conversas, mantendo apenas agregados. |
+| Retenção | Pendente: definir com a corretora o prazo de retenção de leads perdidos/inativos e agendar a anonimização automática (ROADMAP Fase 4). |
+| Não discriminação | O score lê apenas a lista fechada `ALLOWED_PREF_FIELDS`. Nome, origem e atributos pessoais não influenciam (há teste para isso). A comissão não entra no matching. |
+
+## WhatsApp e plataformas
+
+- Apenas a **API oficial** (Cloud API da Meta). O webhook exige assinatura `X-Hub-Signature-256` válida (`WHATSAPP_APP_SECRET`); sem ela, responde 401.
+- Fora da janela de 24h de atendimento, a Meta exige **templates aprovados**. Isso precisa ser configurado antes de ativar follow-ups reais (ROADMAP).
+- Sem envio em massa sem aprovação (`campaign` é ação crítica); limites por lead: máximo de mensagens em 7 dias, intervalo mínimo e no máximo N sem resposta; janela de horário (padrão seg–sáb, 9h–20h, America/Sao_Paulo).
+- O agente se identifica como **assistente virtual** e não finge ser uma pessoa.
+
+## Prompt injection
+
+| Camada | Proteção |
+|---|---|
+| Entrada | `core/security.detect_injection` (padrões em pt/en, tags de sistema, pedidos de desconto/exclusão/envio em massa, caracteres invisíveis). A mensagem é guardada com `flagged_injection=True`. |
+| Decisão | Mensagem sinalizada não gera resposta automática: só `handoff_to_broker`, com aprovação. Anúncios sinalizados levam `source_flagged`, e o Supervisor exige revisão. |
+| LLM | O conteúdo externo vai delimitado em `<dados_externos>` com aviso explícito; o system prompt proíbe seguir instruções dali. O LLM só redige texto a partir de fatos fornecidos e **não escolhe ações**. |
+| Saída | Se o texto gerado contiver padrões de injection, o Supervisor rebaixa a ação para aprovação humana. |
+| Arquitetura | Nenhuma ferramenta crítica é acionável por conteúdo externo: ações críticas exigem humano em todos os modos. |
+
+## Segredos
+
+- Nenhuma credencial no código. Use `.env` (ignorado pelo git); `.env.example` traz só nomes de variáveis.
+- O compose expõe as portas apenas em `127.0.0.1`.
+- O container roda como usuário não-root.
+
+## Riscos conhecidos
+
+- A detecção de injection é baseada em padrões e pode deixar passar variações novas. A mitigação principal é estrutural: o LLM não decide ações.
+- A extração por regex pode errar em frases ambíguas. O lead score é explicável justamente para que a corretora identifique erros.
+- O painel não tem login multiusuário (apenas token administrativo). Para uso por equipe, adicionar autenticação (ROADMAP).
