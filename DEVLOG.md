@@ -1,0 +1,49 @@
+# Registro de desenvolvimento
+
+## 30/11/2026: sessão 1 (inspeção, planejamento e MVP)
+
+**Inspeção do ambiente**
+- Repositório vazio (apenas README). Nenhum projeto anterior para reaproveitar.
+- Disponíveis: Python 3.13, Node 22, Chromium/Playwright, PostgreSQL 16 (binários), Docker CLI (sem daemon).
+- Sem credenciais de Claude, Meta, Kommo ou Google, então todas as integrações começam em mock.
+
+**Decisões** (detalhes em ARCHITECTURE.md, D1–D10)
+- FastAPI + SQLAlchemy; SQLite/Postgres com o mesmo código.
+- Agentes como módulos num único processo; fila em tabela.
+- O LLM apenas redige; extração, score, matching e permissões são determinísticos e testáveis.
+- Painel estático servido pelo backend (sem build). Next.js adiado.
+
+**Construído**
+- Modelo de dados (13 tabelas), permissões em 4 modos, Supervisor, Executor, fila.
+- 9 agentes + interface de comando.
+- Painel web completo.
+- Base fictícia e 96 testes; validação em SQLite e PostgreSQL.
+
+**Problemas encontrados → correções**: ver TEST_REPORT.md, "Defeitos encontrados".
+
+**Próximos passos sugeridos**
+1. A corretora revisar textos de templates, janelas e limites (ROADMAP, "Decisões").
+2. Configurar `ANTHROPIC_API_KEY` e avaliar a qualidade das mensagens.
+3. WhatsApp Cloud API: número verificado e templates aprovados.
+4. Migrações com Alembic antes de ir para produção.
+
+## 30/11/2026: sessão 1b (app web hospedado, mobile-first)
+
+**Motivo:** o computador do cliente é fraco, então rodar localmente não é opção.
+- Interface reescrita como **mobile-first**: navegação inferior, cartões em vez de tabelas, telas de detalhe em tela cheia, toques de 44 px ou mais. Instalável como **PWA** (manifest, ícones, service worker que não guarda dados de clientes).
+- **Login obrigatório**: scrypt, cookie assinado HttpOnly/Secure, perfis, gestão de usuários, troca de senha com revogação de sessões, limite de tentativas.
+- Webhooks protegidos por `WEBHOOK_SECRET`; cabeçalhos de segurança (CSP, HSTS…).
+- `render.yaml` para publicar app + PostgreSQL a partir do GitHub; `DATABASE_URL` `postgres://` normalizada.
+- Dados fictícios desligados por padrão em produção, mais um botão de admin para apagá-los.
+- Testes: 105 (9 novos de autenticação). Arranque de produção simulado contra PostgreSQL.
+
+## 30/11/2026: sessão 1c (Fly.io, São Paulo)
+- `backend/fly.toml` com região `gru`, máquina única sempre ligada (ciclo do agente), health check `/api/health`.
+- Banco: Fly Managed Postgres em `gru` (o Postgres não gerenciado da Fly foi descontinuado). Driver ajustado para PgBouncer.
+- `DEPLOY.md` com passo a passo; `.github/workflows/fly.yml` com testes em todo push e deploy na `main` quando `FLY_API_TOKEN` existir.
+- Render mantido como alternativa (sem região no Brasil).
+
+## 30/11/2026: sessão 1d (caminho gratuito)
+- Limites conferidos nas páginas oficiais: Render free (dorme após 15 min; Postgres gratuito expira em 30 dias), Neon free (1 GB, não pausa), Supabase free (pausa após 1 semana), GitHub Actions.
+- Escolha: Render free + Neon free + GitHub Actions chamando `POST /api/cron/cycle` (protegido por `CRON_SECRET`) a cada 30 min, seg–sáb, 7h–20h30.
+- `render.yaml` passou a ser a opção gratuita; Fly.io continua como opção paga com dados no Brasil.

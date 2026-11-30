@@ -1,0 +1,194 @@
+"""Agente Hunter: prospecção e captação a partir de fontes autorizadas.
+
+Fontes aceitas: formulários/landing pages próprios, Google Ads / Meta Lead Ads (webhooks oficiais),
+portais e parceiros com integração autorizada, indicações, CRM e bases próprias.
+NÃO há scraping de sites, compra de listas ou uso de dados obtidos irregularmente: o Hunter apenas
+processa registros que chegam por esses canais, sempre com a origem registrada.
+"""
+from __future__ import annotations
+
+from datetime import timedelta
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from ..core.audit import audit
+from ..core.security import detect_injection, normalize_email, normalize_phone, sanitize_external
+from ..db import utcnow
+from ..models import Action, Lead, Opportunity, Property
+from ..services import messaging
+from ..services.matching import match
+from .base import idem_key, propose
+
+AGENT = "hunter"
+AUTHORIZED_SOURCES = {"formulario_site", "landing_page", "google_ads", "meta_ads", "instagram", "whatsapp",
+                      "portal_parceiro", "indicacao", "crm", "base_propria", "construtora", "api_autorizada",
+                      "importacao_manual"}
+
+
+def find_duplicate(session: Session, phone: str | None, email: str | None) -> Lead | None:
+    conds = []
+    if phone:
+        conds.append(Lead.phone == phone)
+    if email:
+        conds.append(Lead.email == email)
+    if not conds:
+        return None
+    return session.scalar(select(Lead).where(or_(*conds)))
+
+
+def ingest_lead(session: Session, data: dict, run_id: str | None = None) -> dict:
+    """Recebe lead de fonte autorizada: registra origem, deduplica, avalia relevância e define próximo passo."""
+    source = data.get("source", "")
+    if source not in AUTHORIZED_SOURCES:
+        audit(session, AGENT, "lead_rejected", reason="fonte não autorizada", source=source)
+        return {"accepted": False, "reason": f"Fonte '{source}' não está na lista de fontes autorizadas"}
+    phone, email = normalize_phone(data.get("phone")), normalize_email(data.get("email"))
+    if not phone and not email:
+        return {"accepted": False, "reason": "Sem contato"}
+    dup = find_duplicate(session, phone, email)
+    note = sanitize_external(data.get("message") or "")
+    if dup:
+        audit(session, AGENT, "lead_duplicate", "lead", dup.id, source=source)
+        result = {"accepted": True, "duplicate": True, "lead_id": dup.id}
+        if note:
+            from .sdr import handle_inbound
+            result["inbound"] = handle_inbound(session, dup, note, channel=source, run_id=run_id)
+        return result
+    consent = bool(data.get("consent"))
+    lead = Lead(name=sanitize_external(data.get("name") or "Sem nome", 200), phone=phone, email=email, source=source,
+                lead_type=data.get("lead_type", "comprador"), consent=consent,
+                consent_source=data.get("consent_text") or (source if consent else None),
+                consent_at=utcnow() if consent else None, acquisition_cost=data.get("cost"),
+                preferences=data.get("preferences") or {}, is_fictitious=bool(data.get("is_fictitious")))
+    session.add(lead)
+    session.flush()
+    audit(session, AGENT, "lead_created", "lead", lead.id, source=source, consent=consent)
+    result = {"accepted": True, "duplicate": False, "lead_id": lead.id}
+    if note:
+        from .sdr import handle_inbound
+        result["inbound"] = handle_inbound(session, lead, note, channel=source, run_id=run_id)
+    else:
+        from ..services import scoring
+        scoring.rescore(lead, session.scalars(select(Property)).all())
+        if consent:
+            msg = (f"Olá, {messaging.first_name(lead)}! {messaging.ai_intro()} Recebemos seu contato pelo nosso "
+                   f"{source.replace('_', ' ')}. Para eu te ajudar melhor: você procura imóvel para morar ou investir?")
+            propose(session, agent=AGENT, action_type="reply_inbound", lead=lead, run_id=run_id,
+                    objective="Primeiro retorno a lead que pediu contato", idem=("welcome",),
+                    payload={"message": msg, "generated_by": "template"}, priority=70)
+        else:
+            propose(session, agent=AGENT, action_type="prospecting_first_contact", lead=lead, run_id=run_id,
+                    objective="Primeiro contato de prospecção (sem consentimento registrado)", idem=("first",),
+                    payload={"message": f"Olá, {messaging.first_name(lead)}! {messaging.ai_intro()} "
+                                        "Podemos conversar sobre imóveis em Niterói? Se preferir não receber "
+                                        "mensagens, responda SAIR.", "generated_by": "template"}, priority=40)
+    return result
+
+
+def score_listing(session: Session, listing: dict) -> dict:
+    """Pontuação de oportunidade de captação (0–100): preço, localização, demanda, liquidez, qualidade."""
+    nb = listing.get("neighborhood")
+    price, area = listing.get("price"), listing.get("area_m2")
+    parts = {}
+    # Preço x referência interna (média R$/m² da carteira no bairro — dado interno, não de mercado)
+    props = session.scalars(select(Property).where(Property.neighborhood == nb)).all() if nb else []
+    ref = [p.price_per_m2 for p in props if p.price_per_m2]
+    if price and area and ref:
+        ppm = price / area
+        avg = sum(ref) / len(ref)
+        ratio = ppm / avg
+        pts = 25 if ratio <= 0.9 else 18 if ratio <= 1.0 else 10 if ratio <= 1.1 else 3
+        parts["preco"] = {"points": pts, "max": 25,
+                          "why": f"R$/m² {ppm:,.0f} vs média da carteira no bairro {avg:,.0f} (n={len(ref)}; referência interna)"}
+    else:
+        parts["preco"] = {"points": 5, "max": 25, "why": "Sem referência interna suficiente para comparar preço"}
+    # Demanda: compradores ativos interessados no bairro
+    leads = session.scalars(select(Lead).where(Lead.opted_out.is_(False), Lead.lead_type != "vendedor")).all()
+    demand_nb = sum(1 for lead in leads if nb in ((lead.preferences or {}).get("neighborhoods") or []))
+    parts["localizacao"] = {"points": min(20, demand_nb * 4), "max": 20,
+                            "why": f"{demand_nb} comprador(es) ativos com interesse em {nb}"}
+    fake = Property(code="TMP", title="", neighborhood=nb or "", price=price or 0, area_m2=area or 0,
+                    bedrooms=listing.get("bedrooms") or 0, parking=listing.get("parking") or 0, status="disponivel",
+                    features=listing.get("features") or [], condition=listing.get("condition") or "bom")
+    compatible = [lead for lead in leads if lead.preferences and match(lead.preferences, fake)["compatibility"] >= 70
+                  and match(lead.preferences, fake)["criteria_considered"] >= 30]
+    parts["demanda_existente"] = {"points": min(25, len(compatible) * 8), "max": 25,
+                                  "why": f"{len(compatible)} comprador(es) cadastrado(s) compatível(is)"}
+    days = listing.get("days_listed") or 0
+    parts["liquidez"] = {"points": 15 if days >= 90 else 10 if days >= 45 else 5, "max": 15,
+                         "why": f"Anunciado há {days} dias" + (" — proprietário pode aceitar parceria" if days >= 90 else "")}
+    filled = sum(1 for k in ("price", "area_m2", "bedrooms", "neighborhood", "parking") if listing.get(k))
+    parts["qualidade_info"] = {"points": filled * 3, "max": 15, "why": f"{filled}/5 campos essenciais informados"}
+    total = sum(p["points"] for p in parts.values())
+    return {"score": total, "parts": parts, "compatible_buyers": [lead.id for lead in compatible]}
+
+
+def ingest_listing(session: Session, listing: dict, run_id: str | None = None) -> dict:
+    """Registra anúncio vindo de fonte autorizada como oportunidade de captação."""
+    source = listing.get("source", "")
+    if source not in AUTHORIZED_SOURCES:
+        return {"accepted": False, "reason": f"Fonte '{source}' não autorizada"}
+    ref = listing.get("source_ref") or f"{listing.get('neighborhood')}-{listing.get('price')}-{listing.get('area_m2')}"
+    dk = idem_key("listing", source, ref)
+    existing = session.scalar(select(Opportunity).where(Opportunity.dedupe_key == dk))
+    if existing:
+        return {"accepted": True, "duplicate": True, "opportunity_id": existing.id}
+    desc = sanitize_external(listing.get("description") or "")
+    flags = detect_injection(desc)
+    sc = score_listing(session, listing)
+    opp = Opportunity(kind="captacao", source=source, source_ref=ref, neighborhood=listing.get("neighborhood"),
+                      title=sanitize_external(listing.get("title") or f"Imóvel em {listing.get('neighborhood')}", 300),
+                      data={k: v for k, v in listing.items() if k not in {"description"}} | {"description": desc,
+                                                                                            "injection_flags": len(flags)},
+                      score=sc["score"], score_breakdown=sc, dedupe_key=dk,
+                      is_fictitious=bool(listing.get("is_fictitious")))
+    session.add(opp)
+    session.flush()
+    audit(session, AGENT, "opportunity_created", "opportunity", opp.id, score=sc["score"], source=source)
+    res = {"accepted": True, "duplicate": False, "opportunity_id": opp.id, "score": sc["score"]}
+    if sc["score"] >= 50 and listing.get("owner_phone") and listing.get("direct_owner"):
+        msg = messaging.captacao_message(listing.get("owner_name"), listing.get("neighborhood"),
+                                         len(sc["compatible_buyers"]))
+        a = propose(session, agent=AGENT, action_type="captacao_contact", run_id=run_id,
+                    objective=f"Captar imóvel em {opp.neighborhood} (score {sc['score']})", idem=("capt", opp.id),
+                    payload={"message": msg, "phone": normalize_phone(listing["owner_phone"]),
+                             "owner_name": listing.get("owner_name"), "opportunity_id": opp.id,
+                             "source_flagged": bool(flags)},
+                    data_used={"score": sc}, priority=40 + sc["score"] // 3)
+        if a:
+            opp.status = "abordagem_proposta"
+            res["action_id"] = a.id
+    return res
+
+
+def materialize_owner_lead(session: Session, action: Action) -> Lead:
+    p = action.payload
+    lead = find_duplicate(session, p.get("phone"), None)
+    if lead is None:
+        lead = Lead(name=p.get("owner_name") or "Proprietário", phone=p.get("phone"), lead_type="vendedor",
+                    source="captacao", stage="primeiro_contato")
+        session.add(lead)
+        session.flush()
+    action.lead_id = lead.id
+    opp = session.get(Opportunity, p.get("opportunity_id"))
+    if opp:
+        opp.lead_id = lead.id
+    return lead
+
+
+def captacao_opportunities(session: Session, neighborhood: str | None = None, limit: int = 10) -> list[dict]:
+    q = select(Opportunity).where(Opportunity.kind == "captacao")
+    if neighborhood:
+        q = q.where(Opportunity.neighborhood == neighborhood)
+    rows = session.scalars(q.order_by(Opportunity.score.desc()).limit(limit)).all()
+    return [{"id": o.id, "title": o.title, "neighborhood": o.neighborhood, "score": o.score, "status": o.status,
+             "source": o.source, "breakdown": o.score_breakdown.get("parts"), "is_fictitious": o.is_fictitious}
+            for o in rows]
+
+
+def stale_leads_for_reactivation(session: Session, days: int = 60) -> list[Lead]:
+    lim = utcnow() - timedelta(days=days)
+    return session.scalars(select(Lead).where(
+        Lead.opted_out.is_(False), Lead.consent.is_(True), Lead.stage.in_(["nutricao", "oportunidade_perdida"]),
+        Lead.last_contact_at < lim)).all()

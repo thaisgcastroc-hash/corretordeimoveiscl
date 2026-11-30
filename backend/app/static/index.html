@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6e6e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Imob Niterói">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<title>Imob Niterói</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/static/icons/favicon.png">
+<link rel="apple-touch-icon" href="/static/icons/apple-touch-icon.png">
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+
+<!-- LOGIN -->
+<section id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <img src="/static/icons/icon-192.png" alt="" width="64" height="64">
+    <h1>Inteligência Comercial</h1>
+    <p class="muted">Corretora · Niterói</p>
+    <label>E-mail<input id="loginEmail" type="email" autocomplete="username" required></label>
+    <label>Senha<input id="loginPass" type="password" autocomplete="current-password" required></label>
+    <button class="primary big">Entrar</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+</section>
+
+<!-- APP -->
+<div id="app" class="hidden">
+  <header class="top">
+    <div class="brand"><img src="/static/icons/icon-192.png" alt="" width="28" height="28"><strong id="pageTitle">Início</strong></div>
+    <button id="modeBadge" class="badge" data-go="settings"></button>
+  </header>
+  <div id="fict" class="banner hidden">Dados <b>FICTÍCIOS</b> de teste: os números não são resultados reais.</div>
+  <div id="killBanner" class="banner danger hidden">Interrupção emergencial ATIVA: nenhuma ação automática será executada.</div>
+
+  <main>
+    <section id="home" class="view">
+      <button class="primary big block" id="runCycle">▶ Executar ciclo do agente</button>
+      <div class="kpis" id="kpis"></div>
+      <div class="card"><h3>Diagnóstico</h3><div id="bottlenecks"></div></div>
+      <div class="card"><h3>Funil</h3><div id="funnel"></div></div>
+      <div class="card"><h3>Origem dos melhores leads</h3><div id="sources"></div></div>
+      <div class="card"><h3>Motivos de perda</h3><div id="losses"></div></div>
+      <div class="card"><h3>Imóveis mais procurados</h3><div id="topProps"></div></div>
+      <div class="card"><h3>Reativação</h3><div id="reactivation"></div></div>
+    </section>
+
+    <section id="approvals" class="view">
+      <div class="seg" id="actionSeg">
+        <button data-st="pending_approval" class="on">Pendentes</button>
+        <button data-st="executed">Enviadas</button>
+        <button data-st="blocked">Bloqueadas</button>
+        <button data-st="rejected">Rejeitadas</button>
+        <button data-st="failed">Falhas</button>
+      </div>
+      <div id="actionsList" class="list"></div>
+    </section>
+
+    <section id="leads" class="view">
+      <div class="filters">
+        <input id="leadSearch" type="search" placeholder="Buscar por nome">
+        <div class="seg" id="tempSeg">
+          <button data-t="" class="on">Todos</button><button data-t="prioritario">Prioritários</button>
+          <button data-t="quente">Quentes</button><button data-t="morno">Mornos</button><button data-t="frio">Frios</button>
+        </div>
+        <select id="leadStage"><option value="">Todas as etapas</option></select>
+      </div>
+      <div id="leadsList" class="list"></div>
+    </section>
+
+    <section id="command" class="view">
+      <div id="chat" class="chat"></div>
+      <div class="chips" id="chips"></div>
+      <form id="cmdForm" class="cmdbar"><input id="cmdInput" placeholder="Pergunte ou peça algo…" autocomplete="off" enterkeyhint="send"><button class="primary" aria-label="Enviar">➤</button></form>
+    </section>
+
+    <section id="more" class="view">
+      <div class="menu">
+        <button data-go="properties">🏠 Imóveis</button>
+        <button data-go="visits">📅 Visitas</button>
+        <button data-go="market">📈 Mercado e captação</button>
+        <button data-go="runs">🧾 Execuções e auditoria</button>
+        <button data-go="settings">⚙️ Configurações</button>
+        <button id="installBtn" class="hidden">📲 Instalar na tela inicial</button>
+        <button id="logoutBtn">↩ Sair</button>
+      </div>
+      <p class="muted small center" id="whoami"></p>
+    </section>
+
+    <section id="properties" class="view"><div id="propsList" class="list"></div></section>
+    <section id="visits" class="view"><div id="visitsList" class="list"></div></section>
+    <section id="market" class="view">
+      <div id="marketHealth" class="note"></div>
+      <h3>Oportunidades de captação</h3><div id="opps" class="list"></div>
+      <h3>Referência interna por bairro</h3><div id="internal" class="list"></div>
+    </section>
+    <section id="runs" class="view"><div id="runsList" class="list"></div><h3>Auditoria</h3><div id="auditList" class="list"></div></section>
+    <section id="settings" class="view">
+      <div class="card"><h3>Modo operacional</h3><div id="modes"></div></div>
+      <div class="card danger"><h3>Interrupção emergencial</h3><p class="small">Bloqueia na hora qualquer execução automática.</p><div id="kill"></div></div>
+      <div class="card"><h3>Integrações</h3><div id="integrations"></div></div>
+      <div class="card"><h3>Trocar senha</h3>
+        <form id="pwForm" class="stack"><input id="pwCur" type="password" placeholder="Senha atual" autocomplete="current-password" required><input id="pwNew" type="password" placeholder="Nova senha (mín. 10 caracteres)" autocomplete="new-password" required><button class="primary">Salvar</button></form>
+      </div>
+      <div class="card admin-only"><h3>Usuários</h3><div id="usersList"></div>
+        <form id="userForm" class="stack"><input id="uName" placeholder="Nome" required><input id="uEmail" type="email" placeholder="E-mail" required><input id="uPass" type="password" placeholder="Senha inicial (mín. 10)" autocomplete="new-password" required>
+          <select id="uRole"><option value="corretora">Corretora (opera e aprova)</option><option value="assistente">Assistente (consulta)</option><option value="admin">Administrador</option></select><button class="primary">Adicionar usuário</button></form>
+      </div>
+      <div class="card danger admin-only"><h3>Dados de demonstração</h3><p class="small">Apaga todos os leads, imóveis e oportunidades FICTÍCIOS antes de começar a usar com clientes reais.</p><button class="danger" id="purgeBtn">Apagar dados fictícios</button></div>
+    </section>
+  </main>
+
+  <nav class="bottom" id="nav">
+    <button data-go="home" class="on"><span>🏠</span>Início</button>
+    <button data-go="approvals"><span>✅</span>Aprovar<i id="pendingCount" class="dot hidden">0</i></button>
+    <button data-go="leads"><span>👥</span>Leads</button>
+    <button data-go="command"><span>💬</span>Assistente</button>
+    <button data-go="more"><span>☰</span>Mais</button>
+  </nav>
+</div>
+
+<div id="sheet" class="sheet hidden"><div class="sheet-inner"><div class="sheet-head"><button class="back" id="sheetClose">‹ Voltar</button></div><div id="sheetBody"></div></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>
