@@ -11,9 +11,10 @@ const TEMP = { prioritario: "Prioritário", quente: "Quente", morno: "Morno", fr
 const STATUS = { pending_approval: "aguardando aprovação", approved: "aprovada", executed: "executada", blocked: "bloqueada", rejected: "rejeitada", failed: "falhou", recorded: "recomendação", done: "concluído", done_with_errors: "concluído com erros", aborted: "abortado", running: "em execução" };
 const PARTS = { intencao: "Intenção", financeiro: "Compat. financeira", urgencia: "Urgência", engajamento: "Engajamento", carteira: "Compat. com a carteira" };
 const MODES = { 1: ["Observador", "Analisa e recomenda. Nenhuma ação externa."], 2: ["Copiloto (padrão)", "Prepara mensagens e tarefas para sua aprovação."], 3: ["Semiautônomo", "Executa só os tipos pré-autorizados; o resto pede aprovação."], 4: ["Autonomia supervisionada", "Executa rotinas autorizadas com auditoria. Ações críticas sempre pedem aprovação."] };
-const TITLES = { home: "Início", approvals: "Aprovar ações", leads: "Leads", command: "Assistente", more: "Mais", properties: "Imóveis", visits: "Visitas", market: "Mercado e captação", runs: "Execuções", settings: "Configurações" };
+const TITLES = { links: "Links de captação", home: "Início", approvals: "Aprovar ações", leads: "Leads", command: "Assistente", more: "Mais", properties: "Imóveis", visits: "Visitas", market: "Mercado e captação", runs: "Execuções", settings: "Configurações" };
 const st = (s) => STATUS[s] || s;
 const canOperate = () => ME && ME.role !== "assistente";
+const applyRole = () => $$(".op-only").forEach((el) => el.classList.toggle("hidden", !canOperate()));
 
 // ---------------------------------------------------------------- API
 async function api(path, opts = {}) {
@@ -35,7 +36,7 @@ $("#loginForm").addEventListener("submit", async (e) => {
 $("#logoutBtn").addEventListener("click", async () => { await fetch("/api/auth/logout", { method: "POST" }); ME = null; showLogin(); });
 
 // ---------------------------------------------------------------- navegação
-const LOADERS = { home: loadHome, approvals: loadActions, leads: loadLeads, command: () => {}, more: () => {}, properties: loadProps, visits: loadVisits, market: loadMarket, runs: loadRuns, settings: loadSettings };
+const LOADERS = { links: loadLinks, home: loadHome, approvals: loadActions, leads: loadLeads, command: () => {}, more: () => {}, properties: loadProps, visits: loadVisits, market: loadMarket, runs: loadRuns, settings: loadSettings };
 function go(view, push = true) {
   $$(".view").forEach((v) => v.classList.toggle("on", v.id === view));
   const tab = ["home", "approvals", "leads", "command"].includes(view) ? view : "more";
@@ -69,7 +70,23 @@ function bars(el, rows, label, value, max, fmt = (v) => v) {
   const m = max ?? Math.max(1, ...rows.map(value));
   el.innerHTML = rows.length ? rows.map((r) => `<div class="bar-row"><span>${esc(label(r))}</span><div class="bar"><i style="width:${(100 * value(r)) / m}%"></i></div><span class="num">${fmt(value(r), r)}</span></div>`).join("") : '<p class="muted small">Sem dados.</p>';
 }
+function waHref(phone, text) { return `https://wa.me/${phone}` + (text ? `?text=${encodeURIComponent(text)}` : ""); }
+async function loadToday() {
+  const t = await api("/today");
+  const leadRow = (l) => `<div class="item tap" data-lead="${l.id}"><div class="head"><b>${esc(l.name)}</b><span class="score small t-${l.temperature}">${l.score}</span></div><div class="meta"><span>${esc(l.source.replace(/_/g, " "))}</span><span>${esc(STAGES[l.stage] || l.stage)}</span><span>${ago(l.created_at)}</span></div><div class="pref">${prefTags(l.preferences)}</div></div>`;
+  let h = `<div class="card today"><h3>📌 Hoje</h3>`;
+  h += t.pending_messages ? `<button class="primary big block" data-go="approvals">💬 ${t.pending_messages} mensagem(ns) pronta(s) para enviar</button>` : `<p class="small muted">Nenhuma mensagem esperando você.</p>`;
+  if (t.new_leads.length) h += `<h3>🆕 Novos leads (48h)</h3>` + t.new_leads.slice(0, 6).map(leadRow).join("");
+  if (t.sellers.length) h += `<h3>🏷️ Proprietários querendo vender</h3>` + t.sellers.slice(0, 5).map((o) => `<div class="item ${o.lead_id ? "tap" : ""}" ${o.lead_id ? `data-lead="${o.lead_id}"` : ""}><b>${esc(o.title)}</b><div class="meta"><span>${o.compatible_buyers} comprador(es) compatível(is)</span><span>nota ${o.score}</span><span>${esc(o.source)}</span></div></div>`).join("");
+  if (t.hot_without_contact.length) h += `<h3>🔥 Quentes sem contato há 3+ dias</h3>` + t.hot_without_contact.slice(0, 5).map(leadRow).join("");
+  if (t.due.length) h += `<h3>⏰ Acompanhar hoje</h3>` + t.due.slice(0, 5).map((x) => `<div class="item tap" data-lead="${x.lead_id}"><b>${esc(x.name)}</b><div class="meta"><span>${esc(STAGES[x.stage] || x.stage)}</span><span>${esc((x.triggers || []).join(", ") || x.next_action || "")}</span></div></div>`).join("");
+  if (!t.published_count) h += `<div class="note">Nenhum imóvel na vitrine pública. Em <b>Imóveis</b>, toque em "Publicar na vitrine" para começar a receber interessados.</div>`;
+  h += `<button class="block" data-go="links" style="width:100%;margin-top:8px">🔗 Links para divulgar e captar clientes</button></div>`;
+  $("#today").innerHTML = h;
+  $$("#today [data-lead]").forEach((el) => el.addEventListener("click", () => openLead(el.dataset.lead)));
+}
 async function loadHome() {
+  loadToday().catch((e) => toast(e.message));
   const [d, b] = await Promise.all([api("/dashboard"), api("/analysis/bottlenecks")]);
   $("#fict").classList.toggle("hidden", !d.has_fictitious_data);
   const k = d.kpis;
@@ -98,6 +115,11 @@ async function loadActions() {
   rows.forEach((a) => {
     const el = document.getElementById("a-" + a.id); if (!el) return;
     el.querySelector(".approve")?.addEventListener("click", () => decide(a, "approve", el));
+    el.querySelector("a.wa")?.addEventListener("click", (ev) => {
+      const ta = el.querySelector("textarea.edit");
+      ev.currentTarget.href = waHref(a.wa_phone, ta ? ta.value : a.payload?.message); // usa o texto editado
+      setTimeout(() => decide(a, "approve", el), 300); // registra como enviada
+    });
     el.querySelector(".reject")?.addEventListener("click", () => decide(a, "reject", el));
     el.querySelector(".lead-link")?.addEventListener("click", (ev) => { ev.preventDefault(); openLead(a.lead_id); });
   });
@@ -117,7 +139,7 @@ function actionCard(a) {
     ${a.payload?.items ? `<details><summary>${a.payload.items.length} mensagem(ns) na campanha</summary>${a.payload.items.map((i) => `<div class="msg">${esc(i.message)}</div>`).join("")}</details>` : ""}
     <details><summary>Por que o agente sugeriu isto?</summary><div class="small">${esc(a.decision_note || "")}<br>Permissão: ${esc(a.permission_required)} · texto: ${esc(a.payload?.generated_by || "—")}</div>${a.data_used && Object.keys(a.data_used).length ? `<pre>${esc(JSON.stringify(a.data_used, null, 2))}</pre>` : ""}</details>
     ${a.result && Object.keys(a.result).length ? `<details><summary>Resultado</summary><pre>${esc(JSON.stringify(a.result, null, 2))}</pre></details>` : ""}
-    ${editable ? `<div class="actions-row"><button class="reject">Rejeitar</button><button class="primary approve">${msg != null ? "Aprovar e enviar" : "Aprovar"}</button></div>` : ""}
+    ${editable && a.wa_phone && msg != null ? `<a class="btn primary block wa" href="${waHref(a.wa_phone, msg)}" target="_blank" rel="noopener">📲 Enviar no WhatsApp</a><div class="actions-row"><button class="reject">Rejeitar</button><button class="approve">Já enviei / aprovar</button></div>` : editable ? `<div class="actions-row"><button class="reject">Rejeitar</button><button class="primary approve">${msg != null ? "Aprovar e enviar" : "Aprovar"}</button></div>` : ""}
   </div>`;
 }
 async function decide(a, decision, el) {
@@ -162,6 +184,7 @@ async function openLead(id) {
   openSheet(`
     <h1>${esc(l.name)}</h1>
     <div class="meta muted small">${l.is_fictitious ? '<span class="badge warn">fictício</span> ' : ""}${esc(l.phone)} · ${esc(l.email)} · ${esc(l.source)}<br>Consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}${l.opted_out ? ' · <b class="err">pediu para não ser contatado</b>' : ""}</div>
+    ${l.wa_phone ? `<a class="btn primary block" href="${waHref(l.wa_phone)}" target="_blank" rel="noopener" style="margin-bottom:12px">📲 Abrir conversa no WhatsApp</a>` : ""}
     <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b></div>
       <details><summary>Como a nota foi calculada</summary><div class="parts">${Object.entries(parts).map(([k, v]) => `<div class="part"><b>${esc(PARTS[k] || k)}</b> ${v.points}/${v.max}<br>${v.why.map(esc).join("<br>")}</div>`).join("")}</div><p class="small muted">${esc(l.score_breakdown?.policy || "")}</p></details></div>
     <h3>O que o cliente procura</h3><div class="pref">${prefTags(l.preferences) || '<span class="muted small">Ainda sem informações.</span>'}</div>
@@ -184,7 +207,12 @@ async function loadProps() {
   $("#propsList").innerHTML = rows.map((p) => `<div class="item"><div class="head"><b>${esc(p.code)} · ${esc(p.neighborhood)}</b><span class="badge ${p.status === "disponivel" ? "ok" : "warn"}">${esc(p.status)}</span></div>
     <div class="small">${esc(p.title)}</div><div class="meta"><span>${p.bedrooms} quartos</span><span>${p.parking} vaga(s)</span><span>${p.area_m2} m²</span><span>${esc(p.condition.replace(/_/g, " "))}</span></div>
     <div><b>${brl(p.price)}</b> <span class="small muted">${brl(p.price_per_m2)}/m²</span>${p.price_history.length > 1 ? ' <span class="badge ok">preço reduzido</span>' : ""}</div>
-    <button class="block buyers" data-code="${esc(p.code)}" style="margin-top:10px;width:100%">Ver compradores compatíveis</button></div>`).join("");
+    ${p.published ? '<div class="small" style="color:var(--ok);margin-top:6px">● Publicado na vitrine</div>' : ""}
+    <button class="block buyers" data-code="${esc(p.code)}" style="margin-top:10px;width:100%">Ver compradores compatíveis</button>
+    ${canOperate() && p.status === "disponivel" ? `<div class="actions-row"><button data-notify="${p.id}">💬 Avisar compatíveis</button><button data-pub="${p.id}" data-on="${p.published ? 0 : 1}">${p.published ? "Tirar da vitrine" : "Publicar na vitrine"}</button></div>${p.published ? `<button class="block" data-share="${esc(p.code)}" style="margin-top:8px;width:100%">🔗 Compartilhar anúncio</button>` : ""}` : ""}</div>`).join("") || '<div class="card center muted">Nenhum imóvel cadastrado. Toque em “Novo imóvel”.</div>';
+  $$("[data-pub]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/properties/${b.dataset.pub}/publish`, { method: "POST", body: { published: b.dataset.on === "1" } }); toast(b.dataset.on === "1" ? "Publicado na vitrine" : "Removido da vitrine"); loadProps(); } catch (e) { toast(e.message); } }));
+  $$("[data-notify]").forEach((b) => b.addEventListener("click", async () => { b.disabled = true; try { const r = await api(`/properties/${b.dataset.notify}/notify-buyers`, { method: "POST" }); toast(r.created ? `${r.created} mensagem(ns) prontas em “Aprovar”.` : "Nenhum comprador novo para avisar (já avisados, sem compatíveis ou com limite de contato)."); refreshPending(); } catch (e) { toast(e.message); } b.disabled = false; }));
+  $$("[data-share]").forEach((b) => b.addEventListener("click", () => shareLink(location.origin + "/imoveis?c=" + encodeURIComponent(b.dataset.share), "Imóvel à venda em Niterói")));
   $$("button.buyers").forEach((b) => b.addEventListener("click", async () => {
     const list = await api(`/properties/${b.dataset.code}/buyers`);
     openSheet(`<h1>Compradores para ${esc(b.dataset.code)}</h1>` + (list.length ? list.map((x) => `<div class="item tap" data-lead="${x.lead_id}"><div class="head"><b>${esc(x.lead_name)}</b><span class="badge ok">${x.compatibility}%</span></div><div class="meta"><span>nota ${x.score}</span><span>${esc(STAGES[x.stage] || x.stage)}</span></div><div class="small">${x.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div><div class="small muted">${x.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div></div>`).join("") : '<p class="muted">Nenhum comprador com compatibilidade de 60% ou mais.</p>'));
@@ -263,7 +291,8 @@ async function loadSettings() {
   $("#kill").innerHTML = !isAdmin ? `<p class="small">${ks ? '<b class="err">ATIVA</b>' : "Inativa"}. Somente o administrador altera.</p>` : ks ? `<p class="err">ATIVA${h.kill_switch.reason ? ": " + esc(h.kill_switch.reason) : ""}</p><button class="primary block" id="ksBtn" style="width:100%">Desativar interrupção</button>` : `<button class="danger big" id="ksBtn" style="width:100%">⛔ Interromper agora</button>`;
   $("#ksBtn")?.addEventListener("click", async () => { const reason = ks ? null : prompt("Motivo (opcional):"); if (!ks && reason === null) return; try { await api("/settings/kill-switch", { method: "POST", body: { active: !ks, reason } }); toast(ks ? "Interrupção desativada" : "Interrupção ativada"); loadSettings(); } catch (e) { toast(e.message); } });
   const names = { whatsapp: "WhatsApp", crm: "CRM", calendar: "Agenda" };
-  $("#integrations").innerHTML = Object.entries(h.integrations).map(([k, v]) => `<div class="small">${names[k] || k}: <span class="badge ${v === "mock" ? "warn" : "ok"}">${v === "mock" ? "simulado (nada é enviado)" : v}</span></div>`).join("") + `<div class="small">Redação por IA: <span class="badge ${h.llm === "mock" ? "warn" : "ok"}">${h.llm === "mock" ? "modelos de texto prontos" : "Claude API"}</span></div>`;
+  const lbl = (v) => v === "mock" ? "simulado (nada é enviado)" : v === "manual" ? "pelo seu WhatsApp, com um toque" : v;
+  $("#integrations").innerHTML = Object.entries(h.integrations).map(([k, v]) => `<div class="small">${names[k] || k}: <span class="badge ${v === "mock" ? "warn" : "ok"}">${lbl(v)}</span></div>`).join("") + `<div class="small">Redação por IA: <span class="badge ${h.llm === "mock" ? "warn" : "ok"}">${h.llm === "mock" ? "modelos de texto prontos" : "Claude API"}</span></div>`;
   if (isAdmin) {
     const us = await api("/users");
     $("#usersList").innerHTML = us.map((u) => `<div class="item small"><div class="head"><b>${esc(u.name)}</b><span class="badge ${u.active ? "" : "danger"}">${esc(u.role)}${u.active ? "" : " · inativo"}</span></div><div class="muted">${esc(u.email)} · último acesso ${u.last_login_at ? dt(u.last_login_at) : "nunca"}</div>${u.active && u.id !== ME.id ? `<div class="actions-row"><button data-reset="${u.id}">Redefinir senha</button><button data-deact="${u.id}">Desativar</button></div>` : ""}</div>`).join("");
@@ -289,6 +318,7 @@ if ("serviceWorker" in navigator) window.addEventListener("load", () => navigato
 async function start() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   $("#whoami").textContent = `${ME.name} (${ME.email}) · perfil ${ME.role}`;
+  applyRole();
   if (!Object.keys(STAGES).length) {
     const sts = await api("/stages"); sts.forEach((s) => (STAGES[s.key] = s.label));
     $("#leadStage").insertAdjacentHTML("beforeend", sts.map((s) => `<option value="${s.key}">${s.label}</option>`).join(""));
@@ -302,3 +332,86 @@ async function start() {
 (async function init() {
   try { ME = await api("/auth/me"); await start(); } catch { showLogin(); }
 })();
+
+
+// ---------------------------------------------------------------- cadastro rápido e captação
+const NBS = ["Icaraí", "Jardim Icaraí", "Santa Rosa", "São Francisco", "Charitas", "Ingá", "Boa Viagem", "Camboinhas", "Piratininga", "Itaipu", "Itacoatiara", "Pendotiba", "Região Oceânica"];
+const SOURCES = { indicacao: "Indicação", whatsapp: "WhatsApp", instagram: "Instagram", portal_parceiro: "Portal", formulario_site: "Site/formulário", base_propria: "Base própria", importacao_manual: "Outro" };
+async function shareLink(url, title) {
+  if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelado */ } }
+  try { await navigator.clipboard.writeText(url); toast("Link copiado"); } catch { prompt("Copie o link:", url); }
+}
+document.addEventListener("click", (e) => {
+  if (e.target.id === "newLeadBtn") newLeadSheet();
+  if (e.target.id === "importBtn") importSheet();
+  if (e.target.id === "newPropBtn") newPropSheet();
+});
+function newLeadSheet() {
+  openSheet(`<h1>Novo lead</h1><form id="nlForm" class="stack">
+    <input name="name" placeholder="Nome" required>
+    <input name="phone" placeholder="WhatsApp com DDD" inputmode="tel" required>
+    <input name="email" type="email" placeholder="E-mail (opcional)">
+    <select name="source">${Object.entries(SOURCES).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select>
+    <textarea name="message" placeholder="O que a pessoa procura? Ex.: 3 quartos em Icaraí até 900 mil, financiamento, mudar em 3 meses"></textarea>
+    <label class="check"><input type="checkbox" name="consent" checked> <span>A pessoa pediu ou autorizou contato (LGPD)</span></label>
+    <button class="primary big">Salvar e qualificar</button></form>
+    <p class="small muted">O agente lê o texto, preenche as preferências, calcula a nota e sugere a primeira mensagem com imóveis compatíveis.</p>`);
+  $("#nlForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = new FormData(e.target);
+    const body = { name: f.get("name"), phone: f.get("phone"), email: f.get("email") || null, source: f.get("source"), consent: !!f.get("consent"), message: f.get("message") || null };
+    try { const r = await api("/leads", { method: "POST", body }); if (!r.accepted) throw new Error(r.reason); toast(r.duplicate ? "Lead já existia, informação adicionada." : "Lead cadastrado."); history.back(); setTimeout(() => openLead(r.lead_id), 80); refreshPending(); }
+    catch (err) { toast(err.message); }
+  });
+}
+function importSheet() {
+  openSheet(`<h1>Importar planilha</h1>
+    <p class="small">No Excel ou Google Sheets, deixe na primeira linha os títulos <b>nome</b>, <b>telefone</b> e, se tiver, <b>email</b>, <b>consentimento</b> (sim/não) e <b>observacoes</b>. Depois use <i>Arquivo → Salvar como / Fazer download → CSV</i>.</p>
+    <form id="impForm" class="stack"><input type="file" name="file" accept=".csv,text/csv" required>
+    <select name="source"><option value="base_propria">Clientes antigos da corretora</option><option value="indicacao">Indicações</option><option value="importacao_manual">Outra origem</option></select>
+    <label class="check"><input type="checkbox" name="consent_all"> <span>Todos desta planilha autorizaram contato</span></label>
+    <button class="primary big">Importar</button></form>
+    <p class="small muted">A importação só cadastra: nenhuma mensagem é enviada. Quem não tem consentimento registrado só recebe contato depois da sua aprovação.</p>`);
+  $("#impForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const file = f.get("file");
+    if (!file || !file.size) return;
+    const text = await file.text();
+    try { const r = await api("/leads/import", { method: "POST", body: { csv: text, source: f.get("source"), consent_all: !!f.get("consent_all") } }); toast(`${r.created} novo(s), ${r.duplicates} já existiam, ${r.rejected} sem contato válido.`); history.back(); loadLeads(); }
+    catch (err) { toast(err.message); }
+  });
+}
+function newPropSheet() {
+  openSheet(`<h1>Novo imóvel</h1><form id="npForm" class="stack">
+    <input name="title" placeholder="Título (ex.: Apartamento 3 quartos com vista)" required>
+    <select name="neighborhood" required>${NBS.map((n) => `<option>${n}</option>`).join("")}</select>
+    <select name="property_type"><option value="apartamento">Apartamento</option><option value="casa">Casa</option><option value="cobertura">Cobertura</option><option value="terreno">Terreno</option><option value="sala">Sala comercial</option></select>
+    <div class="actions-row" style="margin:0"><input name="bedrooms" type="number" min="0" placeholder="Quartos" required inputmode="numeric"><input name="parking" type="number" min="0" placeholder="Vagas" inputmode="numeric"></div>
+    <div class="actions-row" style="margin:0"><input name="area_m2" type="number" min="1" placeholder="Área m²" required inputmode="decimal"><input name="price" type="number" min="1" step="1000" placeholder="Preço R$" required inputmode="numeric"></div>
+    <div class="actions-row" style="margin:0"><input name="condo_fee" type="number" min="0" placeholder="Condomínio R$" inputmode="numeric"><input name="iptu_year" type="number" min="0" placeholder="IPTU/ano R$" inputmode="numeric"></div>
+    <select name="condition"><option value="bom">Bom estado</option><option value="reformado">Reformado</option><option value="novo">Novo</option><option value="precisa_reforma">Precisa de reforma</option></select>
+    <input name="features" placeholder="Características, separadas por vírgula (varanda, piscina, aceita pet…)">
+    <textarea name="description" placeholder="Descrição para o anúncio (aparece na vitrine)"></textarea>
+    <button class="primary big">Salvar imóvel</button></form>
+    <p class="small muted">Ao salvar, o agente procura compradores compatíveis na sua base e prepara as mensagens para você aprovar.</p>`);
+  $("#npForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const num = (k) => (f.get(k) === "" ? null : Number(f.get(k)));
+    const body = { title: f.get("title"), neighborhood: f.get("neighborhood"), property_type: f.get("property_type"), bedrooms: num("bedrooms") || 0, parking: num("parking") || 0, area_m2: num("area_m2"), price: num("price"), condo_fee: num("condo_fee"), iptu_year: num("iptu_year"), condition: f.get("condition"), description: f.get("description") || null, features: (f.get("features") || "").split(",").map((s) => s.trim()).filter(Boolean) };
+    try { const r = await api("/properties", { method: "POST", body }); toast(`Imóvel ${r.property.code} salvo. ${r.buyer_scan.actions_proposed} comprador(es) compatível(is) com mensagem pronta.`); history.back(); loadProps(); refreshPending(); }
+    catch (err) { toast(err.message); }
+  });
+}
+function loadLinks() {
+  const o = location.origin;
+  const links = [
+    ["📸 Instagram (link na bio)", `${o}/f?origem=instagram`, "Coloque na bio do Instagram e nos stories."],
+    ["🟢 Status do WhatsApp", `${o}/f?origem=status`, "Poste no status com uma foto de imóvel."],
+    ["📣 Anúncios (Meta/Google)", `${o}/f?origem=anuncio`, "Use como destino dos anúncios pagos."],
+    ["🤝 Indicação", `${o}/f?origem=indicacao`, "Mande para clientes satisfeitos indicarem amigos."],
+    ["🏠 Vitrine de imóveis", `${o}/imoveis`, "Catálogo com os imóveis publicados; cada um tem botão “Tenho interesse”."],
+    ["🏷️ Quero vender meu imóvel", `${o}/vender`, "Para captar imóveis: proprietários pedem avaliação."],
+  ];
+  $("#linksBody").innerHTML = `<p class="small">Cada link registra de onde o cliente veio. Em <b>Início</b> você vê quais canais trazem mais leads.</p>` +
+    links.map(([t, u, d], i) => `<div class="item"><b>${t}</b><div class="small muted">${d}</div><div class="msg small" style="word-break:break-all">${esc(u)}</div><div class="actions-row"><a class="btn" href="${esc(u)}" target="_blank" rel="noopener">Abrir</a><button class="primary" data-link="${i}">Compartilhar</button></div></div>`).join("") +
+    `<div class="note">Dica: a vitrine só mostra imóveis que você publicar (em Imóveis → “Publicar na vitrine”).</div>`;
+  $$("[data-link]").forEach((b) => b.addEventListener("click", () => shareLink(links[b.dataset.link][1], links[b.dataset.link][0])));
+  return Promise.resolve();
+}

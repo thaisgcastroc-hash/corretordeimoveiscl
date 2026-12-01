@@ -40,6 +40,16 @@ Agendador externo: `POST /api/cron/cycle` só aceita chamadas com o header `X-Cr
 
 No plano gratuito, o limite de tentativas de login fica em memória e zera quando o app dorme ou reinicia.
 
+## Páginas públicas (`/f`, `/vender`, `/imoveis`)
+- Consentimento obrigatório (caixa de autorização), com o texto e a data registrados no lead.
+- Campo-armadilha contra robôs e limite de 5 envios a cada 10 minutos por IP (em memória).
+- O conteúdo enviado passa pela detecção de prompt injection como qualquer mensagem externa.
+- A vitrine expõe apenas dados de anúncio: nada de proprietário, endereço exato, comissão ou IDs internos. Só aparecem imóveis que a corretora publicou, e publicar é um ato humano auditado.
+- Telefone completo do lead: só para os perfis corretora/admin, e só para montar o link do WhatsApp.
+
+## WhatsApp manual
+Sem a API da Meta, quem envia é a corretora (link `wa.me` com o texto pronto). Por isso, nesse modo **nenhuma mensagem é marcada como enviada automaticamente**, mesmo nos modos 3 e 4. O registro acontece quando ela toca em enviar; o opt-out continua bloqueando a sugestão de novas mensagens.
+
 ## LGPD
 
 | Requisito | Implementação |

@@ -5,7 +5,7 @@ from datetime import datetime
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..agents import analyst, command, executor, hunter, market, negotiation, orchestrator, property_agent, sdr
@@ -15,7 +15,7 @@ from ..core import auth, permissions, queue, state
 from ..core.audit import audit
 from ..core.security import mask_email, mask_phone
 from ..db import get_session, utcnow
-from ..integrations.channels import get_integrations, verify_meta_signature
+from ..integrations.channels import get_integrations, verify_meta_signature, wa_link
 from ..integrations.llm import get_llm
 from ..models import STAGES, Action, AgentRun, AuditLog, Interaction, Lead, Opportunity, Property, Task, User, Visit
 from ..services import pipeline, scoring
@@ -75,7 +75,7 @@ def lead_out(lead: Lead, full: bool = False) -> dict:
 
 
 def prop_out(p: Property) -> dict:
-    return {"id": p.id, "code": p.code, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
+    return {"id": p.id, "code": p.code, "published": bool(p.published), "description": p.description, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
             "bedrooms": p.bedrooms, "suites": p.suites, "parking": p.parking, "area_m2": p.area_m2, "price": p.price,
             "price_per_m2": p.price_per_m2, "condo_fee": p.condo_fee, "iptu_year": p.iptu_year,
             "condition": p.condition, "features": p.features, "status": p.status,
@@ -83,7 +83,11 @@ def prop_out(p: Property) -> dict:
             "price_history": p.price_history, "listed_at": p.listed_at.isoformat(), "is_fictitious": p.is_fictitious}
 
 
-def action_out(a: Action, session: Session | None = None) -> dict:
+MESSAGE_ACTIONS = {"reply_inbound", "send_followup", "notify_new_match", "reactivation_message",
+                   "prospecting_first_contact", "captacao_contact"}
+
+
+def action_out(a: Action, session: Session | None = None, with_contact: bool = False) -> dict:
     d = {"id": a.id, "agent": a.agent, "type": a.action_type,
          "type_label": permissions.ALL_ACTIONS.get(a.action_type, a.action_type), "objective": a.objective,
          "lead_id": a.lead_id, "property_id": a.property_id, "payload": a.payload, "data_used": a.data_used,
@@ -95,6 +99,10 @@ def action_out(a: Action, session: Session | None = None) -> dict:
     if session is not None and a.lead_id:
         lead = session.get(Lead, a.lead_id)
         d["lead_name"] = lead.name if lead else None
+        if with_contact and lead and not lead.opted_out and a.action_type in MESSAGE_ACTIONS:
+            d["wa_phone"] = wa_link(lead.phone) and "".join(c for c in lead.phone if c.isdigit())
+    if with_contact and a.action_type == "captacao_contact" and (a.payload or {}).get("phone"):
+        d["wa_phone"] = wa_link(a.payload["phone"]) and "".join(c for c in a.payload["phone"] if c.isdigit())
     return d
 
 
@@ -191,11 +199,13 @@ def list_leads(session: Session = DB, stage: str | None = None, temperature: str
 
 
 @api.get("/leads/{lead_id}")
-def get_lead(lead_id: str, session: Session = DB):
+def get_lead(lead_id: str, session: Session = DB, user: User = Depends(auth.current_user)):
     lead = session.get(Lead, lead_id)
     if not lead:
         raise HTTPException(404)
     d = lead_out(lead, full=True)
+    if user.role != "assistente" and not lead.opted_out and wa_link(lead.phone):
+        d["wa_phone"] = "".join(c for c in lead.phone if c.isdigit())
     d["matches"] = property_agent.recommend_for_lead(session, lead)
     d["actions"] = [action_out(a) for a in session.scalars(select(Action).where(Action.lead_id == lead.id)
                                                            .order_by(Action.created_at.desc()).limit(30)).all()]
@@ -289,7 +299,7 @@ def list_properties(session: Session = DB, neighborhood: str | None = None, stat
 
 
 class PropertyIn(BaseModel):
-    code: str
+    code: str | None = None
     title: str
     neighborhood: str
     property_type: str = "apartamento"
@@ -302,12 +312,19 @@ class PropertyIn(BaseModel):
     iptu_year: float | None = None
     condition: str = "bom"
     features: list[str] = Field(default_factory=list)
+    description: str | None = Field(default=None, max_length=3000)
     commission_pct: float = 5.0
     availability_confirmed: bool = True
 
 
 @api.post("/properties")
 def create_property(body: PropertyIn, session: Session = DB, actor=Depends(operator)):
+    if not body.code:
+        n = (session.scalar(select(func.count()).select_from(Property)) or 0) + 1
+        while session.scalar(select(Property.id).where(Property.code == f"IMV-{n:03d}")):
+            n += 1
+        body.code = f"IMV-{n:03d}"
+    body.code = body.code.strip().upper()
     if session.scalar(select(Property).where(Property.code == body.code)):
         raise HTTPException(409, "Código já cadastrado")
     data = body.model_dump()
@@ -365,12 +382,14 @@ def match_one(lead_id: str, pid: str, session: Session = DB):
 
 # ------------------------------------------------------------------ ações / aprovação
 @api.get("/actions")
-def list_actions(session: Session = DB, status: str | None = None, limit: int = Query(100, le=500)):
+def list_actions(session: Session = DB, status: str | None = None, limit: int = Query(100, le=500),
+                 user: User = Depends(auth.current_user)):
     stmt = select(Action)
     if status:
         stmt = stmt.where(Action.status == status)
     rows = session.scalars(stmt.order_by(Action.priority.desc(), Action.created_at.desc()).limit(limit)).all()
-    return [action_out(a, session) for a in rows]
+    # telefone completo só para quem pode enviar (corretora/admin), e só para montar o link do WhatsApp
+    return [action_out(a, session, with_contact=user.role != "assistente") for a in rows]
 
 
 class DecisionIn(BaseModel):
@@ -771,3 +790,264 @@ def purge_fictitious(body: PurgeIn, session: Session = DB, actor=Depends(admin_a
         session.delete(x)
     audit(session, actor, "fictitious_purged", leads=len(leads), properties=len(props), opportunities=len(opps))
     return {"leads": len(leads), "properties": len(props), "opportunities": len(opps)}
+
+
+# ------------------------------------------------------------------ captação: formulário público e importação
+class PublicLeadIn(BaseModel):
+    property_code: str | None = Field(default=None, max_length=20)  # "tenho interesse" vindo da vitrine
+    referrer: str | None = Field(default=None, max_length=120)  # "quem indicou?"
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=30)
+    email: str | None = Field(default=None, max_length=200)
+    interest: str = Field(default="", max_length=1500)
+    consent: bool
+    website: str | None = None  # campo-armadilha: pessoas não veem, robôs preenchem
+    origin: str | None = Field(default=None, max_length=40)  # ex.: instagram, status, anuncio (via ?origem=)
+
+
+_public_hits: dict[str, list[float]] = {}
+
+
+def _public_rate_ok(ip: str, limit: int = 5, window: int = 600) -> bool:
+    import time
+    now = time.time()
+    hits = [t for t in _public_hits.get(ip, []) if t > now - window]
+    if len(hits) >= limit:
+        _public_hits[ip] = hits
+        return False
+    hits.append(now)
+    _public_hits[ip] = hits
+    return True
+
+
+@public.get("/public/info")
+def public_info():
+    return {"brokerage": settings.brokerage_name, "creci": settings.creci}
+
+
+@public.post("/public/lead")
+def public_lead(body: PublicLeadIn, request: Request, session: Session = DB):
+    """Formulário público de captação (link para Instagram, status do WhatsApp, anúncios)."""
+    ok = {"ok": True, "message": "Recebemos seu contato! Em breve falaremos com você pelo WhatsApp."}
+    if body.website:  # robô
+        return ok
+    if not body.consent:
+        raise HTTPException(400, "É preciso autorizar o contato para continuar.")
+    ip = request.client.host if request.client else "?"
+    if not _public_rate_ok(ip):
+        raise HTTPException(429, "Muitos envios seguidos. Tente novamente em alguns minutos.")
+    origin = "".join(ch for ch in (body.origin or "") if ch.isalnum() or ch in "-_")[:40]
+    consent_text = (f"Formulário público ({utcnow().date().isoformat()}): autorizou contato por WhatsApp/telefone/"
+                    f"e-mail sobre imóveis{' — origem ' + origin if origin else ''}")
+    prop = None
+    if body.property_code:
+        prop = session.scalar(select(Property).where(Property.code == body.property_code.strip().upper(),
+                                                     Property.published.is_(True)))
+    message = body.interest.strip()
+    if prop:
+        message = (f"Tenho interesse no imóvel {prop.code} ({prop.neighborhood}, {prop.bedrooms} quartos). "
+                   + message).strip()
+    source = "indicacao" if (body.referrer or origin == "indicacao") else "formulario_site"
+    res = hunter.ingest_lead(session, {"name": body.name, "phone": body.phone, "email": body.email,
+                                       "source": source, "consent": True, "consent_text": consent_text,
+                                       "note": f"Indicado por: {body.referrer}" if body.referrer else None,
+                                       "message": message or "Tenho interesse em imóveis em Niterói."})
+    if not res.get("accepted"):
+        raise HTTPException(400, "Confira o telefone informado.")
+    lead = session.get(Lead, res["lead_id"])
+    if lead and origin and not res.get("duplicate"):
+        lead.source = f"{source}:{origin}"[:64]  # mede qual canal traz mais leads (Instagram, status, anúncio…)
+    if lead and prop and prop.id not in (lead.interested_property_ids or []):
+        lead.interested_property_ids = list(lead.interested_property_ids or []) + [prop.id]
+    if res.get("duplicate"):
+        lead = session.get(Lead, res["lead_id"])
+        if lead and not lead.consent:  # cliente já cadastrado agora deu consentimento explícito
+            lead.consent, lead.consent_source, lead.consent_at = True, consent_text, utcnow()
+    return ok
+
+
+class ImportIn(BaseModel):
+    csv: str = Field(max_length=2_000_000)
+    source: str = "base_propria"
+    consent_all: bool = False
+
+
+HEADERS = {
+    "name": {"nome", "name", "cliente", "nome completo"},
+    "phone": {"telefone", "celular", "whatsapp", "fone", "phone", "tel", "contato"},
+    "email": {"email", "e-mail", "mail"},
+    "consent": {"consentimento", "autorizou", "consent", "aceita contato", "opt-in", "optin"},
+    "note": {"observacao", "observacoes", "observação", "observações", "obs", "interesse", "notas", "nota"},
+}
+
+
+@api.post("/leads/import")
+def import_leads(body: ImportIn, session: Session = DB, actor=Depends(operator)):
+    """Importa planilha (CSV do Excel/Google Sheets). Não dispara mensagens: só cadastra."""
+    import csv
+    import io
+    if body.source not in hunter.AUTHORIZED_SOURCES:
+        raise HTTPException(400, "Origem inválida")
+    text = body.csv.lstrip("\ufeff")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4000], delimiters=";,\t")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.reader(io.StringIO(text), dialect))
+    if len(rows) < 2:
+        raise HTTPException(400, "A planilha precisa de uma linha de cabeçalho e pelo menos um cliente")
+    if len(rows) > 3001:
+        raise HTTPException(400, "Máximo de 3.000 clientes por importação")
+    head = [h.strip().lower() for h in rows[0]]
+    col = {}
+    for key, names in HEADERS.items():
+        for i, h in enumerate(head):
+            if h in names and key not in col:
+                col[key] = i
+    if "name" not in col or ("phone" not in col and "email" not in col):
+        raise HTTPException(400, "Não encontrei as colunas. Use cabeçalhos como: nome; telefone; email; "
+                                 "consentimento; observacoes")
+    get = lambda r, k: (r[col[k]].strip() if k in col and col[k] < len(r) else "")  # noqa: E731
+    created = duplicates = rejected = 0
+    for r in rows[1:]:
+        if not any(c.strip() for c in r):
+            continue
+        consent = body.consent_all or get(r, "consent").lower() in {"sim", "s", "yes", "y", "x", "1", "true"}
+        res = hunter.ingest_lead(session, {"name": get(r, "name") or "Sem nome", "phone": get(r, "phone"),
+                                           "email": get(r, "email"), "source": body.source, "consent": consent,
+                                           "consent_text": "Declarado na importação pela corretora" if consent else None,
+                                           "note": get(r, "note"), "skip_welcome": True})
+        if not res.get("accepted"):
+            rejected += 1
+        elif res.get("duplicate"):
+            duplicates += 1
+        else:
+            created += 1
+    audit(session, actor, "leads_imported", created=created, duplicates=duplicates, rejected=rejected)
+    return {"created": created, "duplicates": duplicates, "rejected": rejected}
+
+
+
+class SellerIn(BaseModel):
+    name: str = Field(min_length=2, max_length=120)
+    phone: str = Field(min_length=8, max_length=30)
+    email: str | None = Field(default=None, max_length=200)
+    neighborhood: str | None = Field(default=None, max_length=64)
+    property_type: str | None = Field(default="apartamento", max_length=32)
+    bedrooms: int | None = Field(default=None, ge=0, le=20)
+    parking: int | None = Field(default=None, ge=0, le=20)
+    area_m2: float | None = Field(default=None, ge=0, le=100000)
+    price: float | None = Field(default=None, ge=0)
+    details: str = Field(default="", max_length=1500)
+    consent: bool
+    website: str | None = None
+
+
+@public.post("/public/seller")
+def public_seller(body: SellerIn, request: Request, session: Session = DB):
+    """Página pública "Quer vender seu imóvel?" — captação de imóveis."""
+    ok = {"ok": True, "message": "Recebemos! A corretora vai entrar em contato para conversar sobre a venda."}
+    if body.website:
+        return ok
+    if not body.consent:
+        raise HTTPException(400, "É preciso autorizar o contato para continuar.")
+    if not _public_rate_ok(request.client.host if request.client else "?"):
+        raise HTTPException(429, "Muitos envios seguidos. Tente novamente em alguns minutos.")
+    data = body.model_dump()
+    data["consent_text"] = f"Formulário 'quero vender' ({utcnow().date().isoformat()}): autorizou contato"
+    res = hunter.ingest_seller(session, data)
+    if not res.get("accepted"):
+        raise HTTPException(400, "Confira o telefone informado.")
+    return ok
+
+
+def public_prop(p: Property) -> dict:
+    """Somente dados de anúncio — nada de proprietário, endereço exato ou comissão."""
+    return {"code": p.code, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
+            "bedrooms": p.bedrooms, "suites": p.suites, "parking": p.parking, "area_m2": p.area_m2,
+            "price": p.price, "condo_fee": p.condo_fee, "iptu_year": p.iptu_year, "features": p.features,
+            "condition": p.condition, "description": p.description, "is_demo": p.is_fictitious}
+
+
+@public.get("/public/properties")
+def public_properties(session: Session = DB, neighborhood: str | None = None):
+    q = select(Property).where(Property.published.is_(True), Property.status == "disponivel")
+    if neighborhood:
+        q = q.where(Property.neighborhood == neighborhood)
+    return [public_prop(p) for p in session.scalars(q.order_by(Property.created_at.desc())).all()]
+
+
+@public.get("/public/properties/{code}")
+def public_property(code: str, session: Session = DB):
+    p = session.scalar(select(Property).where(Property.code == code.upper(), Property.published.is_(True)))
+    if not p or p.status != "disponivel":
+        raise HTTPException(404, "Imóvel não disponível")
+    return public_prop(p)
+
+
+class PublishIn(BaseModel):
+    published: bool
+
+
+@api.post("/properties/{pid}/publish")
+def publish_property(pid: str, body: PublishIn, session: Session = DB, actor=Depends(operator)):
+    """Publicar na vitrine é decisão da corretora (o toque no botão é a aprovação; fica auditado)."""
+    p = session.get(Property, pid)
+    if not p:
+        raise HTTPException(404)
+    p.published = body.published
+    audit(session, actor, "property_published" if body.published else "property_unpublished", "property", p.id)
+    return prop_out(p)
+
+
+@api.post("/properties/{pid}/notify-buyers")
+def notify_buyers(pid: str, session: Session = DB, actor=Depends(operator)):
+    """Gera (para aprovação, com WhatsApp de um toque) uma mensagem para cada comprador compatível."""
+    from ..services import messaging
+    p = session.get(Property, pid)
+    if not p:
+        raise HTTPException(404)
+    created, skipped = 0, 0
+    for b in property_agent.buyers_for(session, p, min_pct=70)[:30]:
+        lead = session.get(Lead, b["lead_id"])
+        msg, gen = messaging.followup_message(session, lead, "new_match", p)
+        a = propose(session, agent="imobiliario", action_type="notify_new_match", lead=lead, property_id=p.id,
+                    objective=f"Apresentar {p.code} ({b['compatibility']}% compatível)", idem=("match", p.price),
+                    payload={"message": msg, "generated_by": gen, "compatibility": b["compatibility"]},
+                    data_used={"reasons": b["reasons"], "differences": b["differences"]},
+                    priority=60 + b["compatibility"] // 4)
+        if a and a.status in {"pending_approval", "approved"}:
+            created += 1
+        else:
+            skipped += 1
+    return {"created": created, "skipped": skipped}
+
+
+@api.get("/today")
+def today(session: Session = DB):
+    """Lista do dia: o que a corretora deve fazer agora para gerar negócio."""
+    from datetime import timedelta
+
+    from ..agents import followup
+    from ..models import Opportunity as Opp
+    now = utcnow()
+    new_leads = session.scalars(select(Lead).where(Lead.created_at >= now - timedelta(hours=48),
+                                                   Lead.is_fictitious.is_(False), Lead.lead_type != "vendedor")
+                                .order_by(Lead.created_at.desc()).limit(20)).all()
+    sellers = session.scalars(select(Opp).where(Opp.kind == "captacao", Opp.status.in_(["nova", "em_analise"]))
+                              .order_by(Opp.score.desc()).limit(10)).all()
+    hot = session.scalars(select(Lead).where(Lead.temperature.in_(["prioritario", "quente"]), Lead.opted_out.is_(False),
+                                             Lead.stage.notin_(["venda_concluida", "oportunidade_perdida"]))
+                          .order_by(Lead.score.desc()).limit(30)).all()
+    cold_hot = [lead for lead in hot if not lead.last_contact_at or lead.last_contact_at < now - timedelta(days=3)]
+    return {
+        "pending_messages": session.scalar(select(func.count()).select_from(Action).where(
+            Action.status == "pending_approval", Action.action_type.in_(list(MESSAGE_ACTIONS)))),
+        "new_leads": [lead_out(x) for x in new_leads],
+        "hot_without_contact": [lead_out(x) for x in cold_hot[:10]],
+        "due": followup.due_today(session)[:10],
+        "sellers": [{"id": o.id, "title": o.title, "neighborhood": o.neighborhood, "score": o.score,
+                     "lead_id": o.lead_id, "status": o.status, "source": o.source,
+                     "compatible_buyers": len((o.score_breakdown or {}).get("compatible_buyers", []))} for o in sellers],
+        "published_count": session.scalar(select(func.count()).select_from(Property).where(Property.published.is_(True))),
+    }

@@ -51,6 +51,23 @@ class MockWhatsApp(WhatsAppClient):
         return mid
 
 
+class ManualWhatsApp(WhatsAppClient):
+    """Sem API da Meta: a corretora envia pelo próprio WhatsApp (link wa.me com o texto pronto).
+    Ao aprovar, a ação é registrada como enviada por ela; nada sai automaticamente do servidor."""
+    provider = "manual"
+
+    def send_text(self, to, text):
+        return "manual-" + uuid.uuid4().hex[:10]
+
+
+def wa_link(phone: str | None, text: str = "") -> str | None:
+    from urllib.parse import quote
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    if len(digits) < 10:
+        return None
+    return f"https://wa.me/{digits}" + (f"?text={quote(text)}" if text else "")
+
+
 class MetaWhatsApp(WhatsAppClient):
     """WhatsApp Business Cloud API oficial. Observação: fora da janela de 24h de atendimento
     a Meta exige templates pré-aprovados — mensagens livres só são permitidas como resposta."""
@@ -156,7 +173,8 @@ def get_integrations() -> Integrations:
     global _integrations
     if _integrations is None:
         wa = MetaWhatsApp(settings.whatsapp_token, settings.whatsapp_phone_number_id) \
-            if settings.whatsapp_token and settings.whatsapp_phone_number_id else MockWhatsApp()
+            if settings.whatsapp_token and settings.whatsapp_phone_number_id else \
+            (MockWhatsApp() if settings.whatsapp_mode == "mock" else ManualWhatsApp())
         crm = KommoCRM(settings.kommo_base_url, settings.kommo_token) \
             if settings.kommo_base_url and settings.kommo_token else MockCRM()
         cal = GoogleCalendar() if settings.google_calendar_id and settings.google_credentials_file else MockCalendar()

@@ -125,6 +125,9 @@ def review(session: Session, action: Action, lead: Lead | None) -> Action:
     if state.kill_switch_active(session) and final == "execute":
         risk.append("Interrupção emergencial ativa — nenhuma execução automática")
         final = "needs_approval"
+    if final == "execute" and action.action_type in MESSAGE_TYPES and manual_sending():
+        # sem API do WhatsApp quem envia é a corretora: nada pode ser marcado como enviado automaticamente
+        final = "needs_approval"
 
     if final == "execute":
         action.status = "approved"
@@ -144,8 +147,21 @@ def review(session: Session, action: Action, lead: Lead | None) -> Action:
     return action
 
 
+def manual_sending() -> bool:
+    from ..integrations.channels import get_integrations
+    return get_integrations().whatsapp.provider == "manual"
+
+
+def human_sent(action: Action) -> bool:
+    """A corretora aprovou e enviou pelo próprio WhatsApp: o envio já aconteceu, só falta registrar."""
+    return (action.action_type in MESSAGE_TYPES and manual_sending()
+            and not (action.decided_by or "auto").startswith("auto"))
+
+
 def pre_execution_check(session: Session, action: Action, lead: Lead | None) -> str | None:
     """Revalida no momento da execução. Retorna motivo de bloqueio ou None."""
+    if human_sent(action):
+        return None if action.status == "approved" else f"Ação não aprovada (status={action.status})"
     if state.kill_switch_active(session):
         return "Interrupção emergencial ativa"
     if action.status != "approved":

@@ -80,6 +80,22 @@ def index():
     return FileResponse(os.path.join(STATIC, "index.html"))
 
 
+@app.get("/f", include_in_schema=False)
+def public_form():
+    # formulário público de captação de leads (não exige login)
+    return FileResponse(os.path.join(STATIC, "form.html"))
+
+
+@app.get("/vender", include_in_schema=False)
+def seller_form():
+    return FileResponse(os.path.join(STATIC, "vender.html"))
+
+
+@app.get("/imoveis", include_in_schema=False)
+def showcase():
+    return FileResponse(os.path.join(STATIC, "imoveis.html"))
+
+
 @app.get("/sw.js", include_in_schema=False)
 def service_worker():
     # servido na raiz para que o service worker controle o app inteiro

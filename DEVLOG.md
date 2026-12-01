@@ -47,3 +47,11 @@
 - Limites conferidos nas páginas oficiais: Render free (dorme após 15 min; Postgres gratuito expira em 30 dias), Neon free (1 GB, não pausa), Supabase free (pausa após 1 semana), GitHub Actions.
 - Escolha: Render free + Neon free + GitHub Actions chamando `POST /api/cron/cycle` (protegido por `CRON_SECRET`) a cada 30 min, seg–sáb, 7h–20h30.
 - `render.yaml` passou a ser a opção gratuita; Fly.io continua como opção paga com dados no Brasil.
+
+## 01/12/2026: sessão 2 (máquina de oportunidades)
+- Problema relatado: app no ar só com dados fictícios, sem como receber leads de fora e sem envio real.
+- Entradas de oportunidade: `/f` (compradores, origem rastreada, indicação, interesse por imóvel), `/imoveis` (vitrine), `/vender` (captação de imóveis), importação CSV, cadastro no app.
+- Saída: WhatsApp com um toque (modo manual, padrão), "Avisar compatíveis", lista "Hoje".
+- Segurança: no modo manual nada é marcado como enviado sem a corretora; vitrine sem dados privados; limite por IP nos formulários.
+- Migração aditiva automática para não quebrar o banco já em produção (testada em SQLite e PostgreSQL).
+- 123 testes.

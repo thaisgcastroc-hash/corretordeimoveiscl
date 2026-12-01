@@ -1,0 +1,38 @@
+# Guia rápido da corretora
+
+O app junta clientes de vários canais, diz quem está mais perto de comprar, cruza clientes com imóveis e deixa as mensagens prontas. **Você só confere e envia pelo seu WhatsApp, com um toque.**
+
+## Primeiro dia (uns 30 minutos)
+1. **Limpe os dados de demonstração:** Mais → Configurações → "Apagar dados fictícios".
+2. **Cadastre seus imóveis:** Mais → Imóveis → "＋ Novo imóvel". Ao salvar, o app procura compradores compatíveis na sua base.
+3. **Publique os imóveis na vitrine:** em cada imóvel, toque em "Publicar na vitrine". Só os publicados aparecem para o público.
+4. **Traga seus clientes antigos:** Leads → "Importar planilha" (CSV com as colunas nome, telefone, email, consentimento, observacoes). A importação não envia nenhuma mensagem.
+5. **Divulgue os links:** Mais → "Links para captar clientes" → "Compartilhar":
+   - **Instagram:** link na bio e nos stories
+   - **Status do WhatsApp:** com foto de um imóvel
+   - **Anúncios:** como destino do anúncio
+   - **Indicação:** mande para clientes satisfeitos
+   - **Vitrine:** catálogo; cada imóvel tem botão "Tenho interesse"
+   - **Quero vender:** para captar imóveis de proprietários
+
+## Rotina diária (10–15 minutos)
+1. Abra o app e veja **📌 Hoje**:
+   - mensagens prontas para enviar
+   - leads novos
+   - proprietários querendo vender
+   - clientes quentes sem contato
+   - acompanhamentos do dia
+2. Toque em **"mensagens prontas"**. Em cada uma: leia, ajuste o texto se quiser e toque em **📲 Enviar no WhatsApp**. Seu WhatsApp abre com o texto pronto; é só enviar.
+3. Quando o cliente responder no WhatsApp, abra o lead e use **"Registrar mensagem recebida"** com o que ele disse. O agente atualiza preferências, nota e etapa, e sugere a próxima mensagem.
+4. Entrou imóvel novo? No imóvel, toque em **"💬 Avisar compatíveis"**. As mensagens para todos os compradores que combinam vão para "Aprovar".
+
+## O que o agente faz sozinho
+- Dá nota de 0 a 100 a cada cliente e explica o porquê.
+- Cruza clientes com imóveis.
+- Lembra de quem precisa de acompanhamento: sem resposta, queda de preço, pós-visita, proposta parada, reativação de clientes antigos.
+- **Nunca envia nada sem você.** Respeita quem pediu para não receber mensagens e os limites de frequência.
+
+## Dúvidas comuns
+- **O app demorou ~1 min para abrir:** no plano gratuito ele "dorme" quando ninguém usa. Depois de aberto, fica rápido.
+- **Quero que outra pessoa use:** Mais → Configurações → Usuários. O perfil "Assistente" só consulta, sem aprovar envios.
+- **Um cliente pediu para sair:** registre a mensagem dele ("SAIR", "não quero mais receber"). O app bloqueia novos contatos com ele na hora.

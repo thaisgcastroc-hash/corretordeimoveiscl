@@ -171,7 +171,7 @@ def execute(session: Session, action: Action) -> Action:
         action.error = block
         audit(session, "supervisor", "execution_blocked", "action", action.id, reason=block)
         return action
-    if action.action_type in supervisor.PROACTIVE_TYPES | {"campaign"}:
+    if action.action_type in supervisor.PROACTIVE_TYPES | {"campaign"} and not supervisor.human_sent(action):
         nxt = supervisor.next_window_start(utcnow(), state.get(session, "contact_window"))
         if nxt:
             action.run_after = nxt

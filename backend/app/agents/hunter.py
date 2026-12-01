@@ -65,6 +65,16 @@ def ingest_lead(session: Session, data: dict, run_id: str | None = None) -> dict
     session.flush()
     audit(session, AGENT, "lead_created", "lead", lead.id, source=source, consent=consent)
     result = {"accepted": True, "duplicate": False, "lead_id": lead.id}
+    internal_note = sanitize_external(data.get("note") or "")
+    if internal_note:
+        from ..models import Interaction
+        session.add(Interaction(lead_id=lead.id, direction="note", channel="interno", content=internal_note,
+                                author="corretora"))
+    if data.get("skip_welcome"):
+        # importação em lote: não gera uma mensagem por cliente; o agente decide depois (reativação, follow-up)
+        from ..services import scoring
+        scoring.rescore(lead, session.scalars(select(Property)).all())
+        return result
     if note:
         from .sdr import handle_inbound
         result["inbound"] = handle_inbound(session, lead, note, channel=source, run_id=run_id)
@@ -160,6 +170,50 @@ def ingest_listing(session: Session, listing: dict, run_id: str | None = None) -
             opp.status = "abordagem_proposta"
             res["action_id"] = a.id
     return res
+
+
+def ingest_seller(session: Session, data: dict) -> dict:
+    """Proprietário que quer vender (página pública "Quer vender seu imóvel?"): vira lead vendedor +
+    oportunidade de captação pontuada (quantos compradores da base procuram esse perfil)."""
+    phone, email = normalize_phone(data.get("phone")), normalize_email(data.get("email"))
+    if not phone:
+        return {"accepted": False, "reason": "Sem telefone"}
+    listing = {"source": "formulario_site", "source_ref": f"vender-{phone}-{data.get('neighborhood')}-{data.get('bedrooms')}",
+               "neighborhood": data.get("neighborhood"), "price": data.get("price"), "area_m2": data.get("area_m2"),
+               "bedrooms": data.get("bedrooms"), "parking": data.get("parking"), "title":
+               f"{(data.get('property_type') or 'Imóvel').capitalize()} de proprietário em {data.get('neighborhood') or 'Niterói'}",
+               "description": data.get("details") or ""}
+    sc = score_listing(session, listing)
+    lead = find_duplicate(session, phone, email)
+    if lead is None:
+        lead = Lead(name=sanitize_external(data.get("name") or "Proprietário", 200), phone=phone, email=email,
+                    source="formulario_site", lead_type="vendedor", consent=True,
+                    consent_source=data.get("consent_text"), consent_at=utcnow(), stage="novo_lead")
+        session.add(lead)
+        session.flush()
+    n = len(sc["compatible_buyers"])
+    lead.next_action = (f"Ligar para proprietário: quer vender em {data.get('neighborhood') or 'Niterói'}"
+                        + (f" — {n} comprador(es) compatível(is) na base" if n else ""))
+    lead.next_action_due = utcnow()
+    from ..models import Interaction
+    session.add(Interaction(lead_id=lead.id, direction="in", channel="formulario_site", author="lead",
+                            content=sanitize_external(
+                                f"Quero vender: {listing['title']}. Quartos: {data.get('bedrooms') or '-'}; "
+                                f"área: {data.get('area_m2') or '-'} m²; valor pretendido: {data.get('price') or '-'}. "
+                                f"{data.get('details') or ''}"),
+                            flagged_injection=bool(detect_injection(data.get("details") or ""))))
+    lead.last_inbound_at = lead.last_contact_at = utcnow()
+    dk = idem_key("listing", "formulario_site", listing["source_ref"])
+    opp = session.scalar(select(Opportunity).where(Opportunity.dedupe_key == dk))
+    if opp is None:
+        opp = Opportunity(kind="captacao", source="formulario_site", source_ref=listing["source_ref"],
+                          neighborhood=listing["neighborhood"], title=listing["title"], lead_id=lead.id,
+                          data={k: v for k, v in listing.items()}, score=sc["score"], score_breakdown=sc,
+                          dedupe_key=dk, status="em_analise")
+        session.add(opp)
+        session.flush()
+    audit(session, AGENT, "seller_lead", "lead", lead.id, opportunity=opp.id, score=sc["score"])
+    return {"accepted": True, "lead_id": lead.id, "opportunity_id": opp.id, "compatible_buyers": n}
 
 
 def materialize_owner_lead(session: Session, action: Action) -> Lead:

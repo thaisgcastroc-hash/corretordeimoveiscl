@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **107 passed** (≈7 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **107 passed** (≈16 s, URL com parâmetro `?sslmode=`, como a do Neon) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **123 passed** (≈7 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **123 passed** (≈18 s) |
 
 | Arquivo | Testes |
 |---|---|
@@ -17,6 +17,20 @@
 | `tests/test_permissions_safety.py` | 62 (inclui matriz parametrizada: 10 ações críticas × modos 2/3/4) |
 | `tests/test_resilience_e2e.py` | 13 |
 | `tests/test_auth.py` | 12 |
+| `tests/test_opportunities.py` | 16 |
+
+## Máquina de oportunidades (sessão 2)
+| Item | Testes |
+|---|---|
+| Formulário público | consentimento obrigatório, armadilha para robôs, limite por IP, origem rastreada, lead qualificado com resposta pendente, interesse em imóvel publicado (não publicado é ignorado), indicação, consentimento dado por cliente já existente |
+| Captação de proprietário | lead vendedor + oportunidade com contagem de compradores compatíveis; aparece em "Hoje" e não na lista de compradores |
+| Vitrine | só publicados e disponíveis; sem comissão/IDs; 404 para não publicado |
+| Imóveis | código automático, busca reversa ao cadastrar, publicar/despublicar, "Avisar compatíveis" sem duplicar |
+| Importação CSV | separador `;`, cabeçalhos em português, duplicados, linhas sem contato, consentimento por coluna, nenhuma mensagem disparada, assistente sem permissão |
+| WhatsApp manual | provedor padrão; nada é marcado como enviado automaticamente no Modo 4; envio humano registrado mesmo fora da janela de horário; telefone só para corretora/admin |
+| Migração | coluna nova criada em banco SQLite existente (teste) e em PostgreSQL existente (manual: 30 imóveis preservados, nenhum publicado por engano) |
+
+Verificação manual: Chromium emulando iPhone 13. Fluxo vitrine → detalhe → "Tenho interesse" → formulário → confirmação; "Quero vender"; no app, Hoje, Aprovar (botão "Enviar no WhatsApp"), Links, Novo lead e Imóveis. Sem erros de console e sem rolagem horizontal.
 
 ## Cobertura dos requisitos (seção 20)
 

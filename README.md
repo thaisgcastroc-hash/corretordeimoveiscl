@@ -6,6 +6,17 @@ Sistema **semiautônomo** de operação comercial para uma corretora de imóveis
 > WhatsApp, Kommo e Google Calendar estão implementados como interfaces com **mocks identificados**: sem credenciais, nada sai do sistema. A Claude API é opcional; sem chave, as mensagens usam templates determinísticos.
 > A base incluída é **fictícia** (30 imóveis, 50 leads) e o painel avisa isso. Nenhuma métrica dela é resultado real.
 
+## Como o app gera oportunidades
+- **Captação de compradores:** formulário público `/f` com origem rastreada (`?origem=instagram|status|anuncio|indicacao`) e consentimento LGPD. O lead chega qualificado pelo agente, com resposta pronta.
+- **Vitrine `/imoveis`:** catálogo dos imóveis que a corretora publicar. "Tenho interesse" vira lead ligado ao imóvel.
+- **Captação de imóveis `/vender`:** proprietário pede avaliação e vira oportunidade de captação, com o número de compradores compatíveis na base.
+- **Base antiga:** importação de planilha CSV, sem disparar mensagens.
+- **Imóvel novo → compradores:** busca reversa e "Avisar compatíveis".
+- **Lista "Hoje":** o que fazer agora para gerar negócio.
+- **WhatsApp com um toque:** sem API e sem custo (modo `manual`); a API oficial da Meta continua opcional.
+
+Guia de uso para a corretora: **[GUIA_DA_CORRETORA.md](GUIA_DA_CORRETORA.md)**.
+
 ## O que já funciona (com testes)
 
 | Área | Situação |
@@ -25,7 +36,8 @@ Sistema **semiautônomo** de operação comercial para uma corretora de imóveis
 | Login, perfis (admin, corretora, assistente), gestão de usuários, troca de senha, proteção contra força bruta | ✅ |
 | Implantação em nuvem: **gratuita** (Render free + Neon free + GitHub Actions como agendador) ou paga em São Paulo (Fly.io) | 🟡 configuração pronta e arranque de produção simulado; publicação depende da sua conta |
 | Proteção contra prompt injection em mensagens, anúncios e saída do LLM | ✅ |
-| WhatsApp Cloud API (Meta), Kommo, Google Calendar | 🟡 interface + mock; ativação depende de credenciais |
+| WhatsApp: envio com um toque pelo WhatsApp da corretora (padrão, grátis); Cloud API da Meta opcional | ✅ manual / 🟡 API depende de credenciais |
+| Kommo, Google Calendar | 🟡 interface + mock; ativação depende de credenciais |
 | Busca semântica (pgvector), n8n, Next.js | ⏳ ROADMAP |
 
 ## Acesso pelo celular (app web, sem instalar nada no computador)

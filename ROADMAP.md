@@ -40,6 +40,15 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 - ⏳ Notificações push no celular quando houver ação aguardando aprovação
 - ⏳ Recuperação de senha por e-mail (hoje o administrador define uma senha provisória em Configurações → Usuários)
 
+## Máquina de oportunidades ✅
+- ✅ Formulário público com origem rastreada e consentimento; indicação; interesse por imóvel
+- ✅ Vitrine pública de imóveis publicados; página "Quero vender" (captação)
+- ✅ Importação de planilha; cadastro de lead e imóvel no app; "Avisar compatíveis"
+- ✅ Lista "Hoje"; WhatsApp com um toque
+- ⏳ Fotos dos imóveis na vitrine (exige armazenamento de arquivos; no plano gratuito, um serviço externo como Cloudinary ou Supabase Storage)
+- ⏳ Notificação no celular quando chegar lead novo
+- ⏳ Leitura automática das respostas do WhatsApp (exige a API oficial da Meta)
+
 ## Fase 5: Otimização ⏳
 - ⏳ Testes A/B de abordagens (template × variações) com métrica de resposta e de visita
 - ⏳ Calibração dos pesos de score e matching com dados reais de conversão
