@@ -70,7 +70,15 @@ function bars(el, rows, label, value, max, fmt = (v) => v) {
   const m = max ?? Math.max(1, ...rows.map(value));
   el.innerHTML = rows.length ? rows.map((r) => `<div class="bar-row"><span>${esc(label(r))}</span><div class="bar"><i style="width:${(100 * value(r)) / m}%"></i></div><span class="num">${fmt(value(r), r)}</span></div>`).join("") : '<p class="muted small">Sem dados.</p>';
 }
-function waHref(phone, text) { return `https://wa.me/${phone}` + (text ? `?text=${encodeURIComponent(text)}` : ""); }
+// Computador (mouse): abre direto o WhatsApp Web, sempre na mesma aba ("whatsapp").
+// Celular (toque): abre o aplicativo do WhatsApp.
+const IS_DESKTOP = !window.matchMedia("(pointer: coarse)").matches;
+const WA_TARGET = IS_DESKTOP ? "whatsapp" : "_blank";
+function waHref(phone, text) {
+  const t = text ? encodeURIComponent(text) : "";
+  if (IS_DESKTOP) return `https://web.whatsapp.com/send?phone=${phone}` + (t ? `&text=${t}` : "");
+  return `https://wa.me/${phone}` + (t ? `?text=${t}` : "");
+}
 async function loadToday() {
   const t = await api("/today");
   const leadRow = (l) => `<div class="item tap" data-lead="${l.id}"><div class="head"><b>${esc(l.name)}</b><span class="score small t-${l.temperature}">${l.score}</span></div><div class="meta"><span>${esc(l.source.replace(/_/g, " "))}</span><span>${esc(STAGES[l.stage] || l.stage)}</span><span>${ago(l.created_at)}</span></div><div class="pref">${prefTags(l.preferences)}</div></div>`;
@@ -139,7 +147,7 @@ function actionCard(a) {
     ${a.payload?.items ? `<details><summary>${a.payload.items.length} mensagem(ns) na campanha</summary>${a.payload.items.map((i) => `<div class="msg">${esc(i.message)}</div>`).join("")}</details>` : ""}
     <details><summary>Por que o agente sugeriu isto?</summary><div class="small">${esc(a.decision_note || "")}<br>Permissão: ${esc(a.permission_required)} · texto: ${esc(a.payload?.generated_by || "—")}</div>${a.data_used && Object.keys(a.data_used).length ? `<pre>${esc(JSON.stringify(a.data_used, null, 2))}</pre>` : ""}</details>
     ${a.result && Object.keys(a.result).length ? `<details><summary>Resultado</summary><pre>${esc(JSON.stringify(a.result, null, 2))}</pre></details>` : ""}
-    ${editable && a.wa_phone && msg != null ? `<a class="btn primary block wa" href="${waHref(a.wa_phone, msg)}" target="_blank" rel="noopener">📲 Enviar no WhatsApp</a><div class="actions-row"><button class="reject">Rejeitar</button><button class="approve">Já enviei / aprovar</button></div>` : editable ? `<div class="actions-row"><button class="reject">Rejeitar</button><button class="primary approve">${msg != null ? "Aprovar e enviar" : "Aprovar"}</button></div>` : ""}
+    ${editable && a.wa_phone && msg != null ? `<a class="btn primary block wa" href="${waHref(a.wa_phone, msg)}" target="${WA_TARGET}" rel="noopener">📲 ${IS_DESKTOP ? "Enviar pelo WhatsApp Web" : "Enviar no WhatsApp"}</a><div class="actions-row"><button class="reject">Rejeitar</button><button class="approve">Já enviei / aprovar</button></div>` : editable ? `<div class="actions-row"><button class="reject">Rejeitar</button><button class="primary approve">${msg != null ? "Aprovar e enviar" : "Aprovar"}</button></div>` : ""}
   </div>`;
 }
 async function decide(a, decision, el) {
@@ -184,7 +192,7 @@ async function openLead(id) {
   openSheet(`
     <h1>${esc(l.name)}</h1>
     <div class="meta muted small">${l.is_fictitious ? '<span class="badge warn">fictício</span> ' : ""}${esc(l.phone)} · ${esc(l.email)} · ${esc(l.source)}<br>Consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}${l.opted_out ? ' · <b class="err">pediu para não ser contatado</b>' : ""}</div>
-    ${l.wa_phone ? `<a class="btn primary block" href="${waHref(l.wa_phone)}" target="_blank" rel="noopener" style="margin-bottom:12px">📲 Abrir conversa no WhatsApp</a>` : ""}
+    ${l.wa_phone ? `<a class="btn primary block" href="${waHref(l.wa_phone)}" target="${WA_TARGET}" rel="noopener" style="margin-bottom:12px">📲 Abrir conversa no WhatsApp</a>` : ""}
     <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b>${l.lost_reason && l.stage === "oportunidade_perdida" ? ` · motivo: ${esc(l.lost_reason)}` : ""}</div>
       ${l.next_action ? `<div class="small">Próxima ação: <b>${esc(l.next_action)}</b>${l.next_action_due ? " · " + dt(l.next_action_due) : ""}</div>` : ""}
       <details><summary>Como a nota foi calculada</summary><div class="parts">${Object.entries(parts).map(([k, v]) => `<div class="part"><b>${esc(PARTS[k] || k)}</b> ${v.points}/${v.max}<br>${v.why.map(esc).join("<br>")}</div>`).join("")}</div><p class="small muted">${esc(l.score_breakdown?.policy || "")}</p></details></div>

@@ -47,7 +47,9 @@ No plano gratuito, o limite de tentativas de login fica em memória e zera quand
 - A vitrine expõe apenas dados de anúncio: nada de proprietário, endereço exato, comissão ou IDs internos. Só aparecem imóveis que a corretora publicou, e publicar é um ato humano auditado.
 - Telefone completo do lead: só para os perfis corretora/admin, e só para montar o link do WhatsApp.
 
-## WhatsApp manual
+## WhatsApp manual (WhatsApp Web no computador, app no celular)
+Não usamos automação não oficial do WhatsApp Web (robôs que leem ou enviam mensagens sozinhos): isso viola os termos do WhatsApp e pode **banir o número** da corretora. O app só abre a conversa com o texto pronto (`web.whatsapp.com/send` no computador, `wa.me` no celular), e quem envia é ela.
+
 Sem a API da Meta, quem envia é a corretora (link `wa.me` com o texto pronto). Por isso, nesse modo **nenhuma mensagem é marcada como enviada automaticamente**, mesmo nos modos 3 e 4. O registro acontece quando ela toca em enviar; o opt-out continua bloqueando a sugestão de novas mensagens.
 
 ## LGPD
