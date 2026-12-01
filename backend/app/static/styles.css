@@ -95,3 +95,5 @@ a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}a.b
 a.btn.wa{background:#1f9d55;border-color:#1f9d55}
 .today{border-color:var(--accent)}.today h3{margin:14px 0 8px}
 label.check{display:flex;gap:10px;align-items:flex-start;font-size:14px}label.check input{width:22px;min-height:22px;flex:0 0 auto;margin-top:2px}
+
+details.card summary{font-size:15px;color:var(--text);padding:2px 0}details.card[open] summary{margin-bottom:10px}

@@ -349,6 +349,7 @@ def property_buyers(pid: str, session: Session = DB, min_pct: int = 60):
 class PriceIn(BaseModel):
     new_price: float = Field(gt=0)
     reason: str = ""
+    apply_now: bool = True
 
 
 @api.post("/properties/{pid}/price-change")
@@ -358,8 +359,12 @@ def request_price_change(pid: str, body: PriceIn, session: Session = DB, actor=D
         raise HTTPException(404)
     a = propose(session, agent="imobiliario", action_type="price_change", property_id=p.id,
                 objective=f"Alterar preço de {p.code} para R$ {body.new_price:,.0f}".replace(",", "."),
-                idem=("price", body.new_price), payload={"new_price": body.new_price, "reason": body.reason})
-    return {"action": action_out(a) if a else None}
+                idem=("price", body.new_price, utcnow().isoformat()), payload={"new_price": body.new_price, "reason": body.reason})
+    if a and body.apply_now and a.status == "pending_approval":
+        a.status, a.decided_by, a.decided_at = "approved", actor, utcnow()
+        a.decision_note = "Alterado pela própria corretora no app"
+        executor.execute(session, a)
+    return {"action": action_out(a) if a else None, "property": prop_out(p)}
 
 
 @api.post("/properties/{pid}/confirm-availability")
@@ -1051,3 +1056,129 @@ def today(session: Session = DB):
                      "compatible_buyers": len((o.score_breakdown or {}).get("compatible_buyers", []))} for o in sellers],
         "published_count": session.scalar(select(func.count()).select_from(Property).where(Property.published.is_(True))),
     }
+
+
+
+# ------------------------------------------------------------------ CRM: edição de lead, anotações, visitas, imóvel
+class LeadPatch(BaseModel):
+    name: str | None = Field(default=None, max_length=200)
+    phone: str | None = Field(default=None, max_length=30)
+    email: str | None = Field(default=None, max_length=200)
+    next_action: str | None = Field(default=None, max_length=300)
+    next_action_due: datetime | None = None
+    owner: str | None = Field(default=None, max_length=100)
+    consent: bool | None = None
+
+
+@api.patch("/leads/{lead_id}")
+def patch_lead(lead_id: str, body: LeadPatch, session: Session = DB, actor=Depends(operator)):
+    from ..core.security import normalize_email, normalize_phone
+    lead = session.get(Lead, lead_id)
+    if not lead:
+        raise HTTPException(404)
+    data = body.model_dump(exclude_unset=True)
+    if "phone" in data:
+        data["phone"] = normalize_phone(data["phone"])
+    if "email" in data:
+        data["email"] = normalize_email(data["email"])
+    if data.get("next_action_due") and data["next_action_due"].tzinfo:
+        from datetime import timezone
+        data["next_action_due"] = data["next_action_due"].astimezone(timezone.utc).replace(tzinfo=None)
+    if data.get("consent") and not lead.consent:
+        lead.consent_at, lead.consent_source = utcnow(), f"Registrado por {actor}"
+    for k, v in data.items():
+        setattr(lead, k, v)
+    audit(session, actor, "lead_updated", "lead", lead.id, fields=sorted(data))
+    return lead_out(lead, full=True)
+
+
+class NoteIn(BaseModel):
+    text: str = Field(min_length=1, max_length=3000)
+
+
+@api.post("/leads/{lead_id}/note")
+def add_note(lead_id: str, body: NoteIn, session: Session = DB, actor=Depends(operator)):
+    lead = session.get(Lead, lead_id)
+    if not lead:
+        raise HTTPException(404)
+    session.add(Interaction(lead_id=lead.id, direction="note", channel="interno", content=body.text, author=actor))
+    return {"ok": True}
+
+
+class VisitIn(BaseModel):
+    lead_id: str
+    property_id: str
+    when_local: datetime  # horário de Brasília informado pela corretora
+    note: str | None = None
+
+
+@api.post("/visits")
+def create_visit(body: VisitIn, session: Session = DB, actor=Depends(operator)):
+    """Visita marcada pela própria corretora (decisão humana): registra, agenda e move a etapa."""
+    from zoneinfo import ZoneInfo
+    lead, p = session.get(Lead, body.lead_id), session.get(Property, body.property_id)
+    if not lead or not p:
+        raise HTTPException(404)
+    local = body.when_local if body.when_local.tzinfo else body.when_local.replace(tzinfo=ZoneInfo(settings.timezone))
+    when = local.astimezone(ZoneInfo("UTC")).replace(tzinfo=None)
+    if session.scalar(select(Visit).where(Visit.lead_id == lead.id, Visit.property_id == p.id, Visit.scheduled_at == when)):
+        raise HTTPException(409, "Visita já agendada nesse horário")
+    integ = get_integrations()
+    eid = integ.calendar.create_event(f"Visita {p.code} — {lead.name}", when, 60, body.note or "")
+    v = Visit(lead_id=lead.id, property_id=p.id, scheduled_at=when, calendar_event_id=eid, feedback=body.note)
+    session.add(v)
+    session.flush()
+    if p.id not in (lead.interested_property_ids or []):
+        lead.interested_property_ids = list(lead.interested_property_ids or []) + [p.id]
+    pipeline.set_stage(session, lead, "visita_agendada", evidence=f"Visita {v.id} agendada por {actor}", actor=actor)
+    lead.next_action, lead.next_action_due = f"Visita ao {p.code}", when
+    audit(session, actor, "visit_created", "visit", v.id)
+    return {"id": v.id, "when": v.scheduled_at.isoformat(), "calendar": integ.calendar.provider}
+
+
+class PropertyPatch(BaseModel):
+    title: str | None = Field(default=None, max_length=300)
+    status: str | None = None
+    bedrooms: int | None = None
+    parking: int | None = None
+    area_m2: float | None = None
+    condo_fee: float | None = None
+    iptu_year: float | None = None
+    condition: str | None = None
+    features: list[str] | None = None
+    description: str | None = Field(default=None, max_length=3000)
+    commission_pct: float | None = None
+
+
+@api.patch("/properties/{pid}")
+def patch_property(pid: str, body: PropertyPatch, session: Session = DB, actor=Depends(operator)):
+    """Edita dados do imóvel. Preço muda por /price-change (fica no histórico e avisa interessados)."""
+    p = session.get(Property, pid)
+    if not p:
+        raise HTTPException(404)
+    data = body.model_dump(exclude_unset=True)
+    if "status" in data and data["status"] not in {"disponivel", "reservado", "vendido", "suspenso"}:
+        raise HTTPException(400, "Status inválido")
+    for k, v in data.items():
+        setattr(p, k, v)
+    if data.get("status") and data["status"] != "disponivel":
+        p.published = False  # sai da vitrine quando deixa de estar disponível
+    audit(session, actor, "property_updated", "property", p.id, fields=sorted(data))
+    return prop_out(p)
+
+
+class UserPatch(BaseModel):
+    name: str = Field(min_length=2, max_length=200)
+
+
+@api.patch("/users/{uid}")
+def rename_user(uid: str, body: UserPatch, session: Session = DB, user: User = Depends(auth.current_user)):
+    """Cada um corrige o próprio nome; o admin corrige o de qualquer usuário."""
+    if user.id != uid and user.role != "admin":
+        raise HTTPException(403)
+    u = session.get(User, uid)
+    if not u:
+        raise HTTPException(404)
+    u.name = body.name.strip()
+    audit(session, user.email, "user_renamed", "user", u.id)
+    return user_out(u)
