@@ -185,7 +185,8 @@ async function openLead(id) {
     <h1>${esc(l.name)}</h1>
     <div class="meta muted small">${l.is_fictitious ? '<span class="badge warn">fictício</span> ' : ""}${esc(l.phone)} · ${esc(l.email)} · ${esc(l.source)}<br>Consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}${l.opted_out ? ' · <b class="err">pediu para não ser contatado</b>' : ""}</div>
     ${l.wa_phone ? `<a class="btn primary block" href="${waHref(l.wa_phone)}" target="_blank" rel="noopener" style="margin-bottom:12px">📲 Abrir conversa no WhatsApp</a>` : ""}
-    <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b></div>
+    <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b>${l.lost_reason && l.stage === "oportunidade_perdida" ? ` · motivo: ${esc(l.lost_reason)}` : ""}</div>
+      ${l.next_action ? `<div class="small">Próxima ação: <b>${esc(l.next_action)}</b>${l.next_action_due ? " · " + dt(l.next_action_due) : ""}</div>` : ""}
       <details><summary>Como a nota foi calculada</summary><div class="parts">${Object.entries(parts).map(([k, v]) => `<div class="part"><b>${esc(PARTS[k] || k)}</b> ${v.points}/${v.max}<br>${v.why.map(esc).join("<br>")}</div>`).join("")}</div><p class="small muted">${esc(l.score_breakdown?.policy || "")}</p></details></div>
     <h3>O que o cliente procura</h3><div class="pref">${prefTags(l.preferences) || '<span class="muted small">Ainda sem informações.</span>'}</div>
     ${l.objections?.length ? `<p class="small"><b>Objeções:</b> ${l.objections.map((o) => esc(o.replace(/_/g, " "))).join(", ")}</p>` : ""}
@@ -193,7 +194,9 @@ async function openLead(id) {
     ${l.matches.length ? l.matches.map((m) => `<div class="item"><div class="head"><b>${esc(m.code)} · ${esc(m.neighborhood)}</b><span class="badge ${m.compatibility >= 75 ? "ok" : ""}">${m.compatibility}%</span></div><div class="small">${esc(m.title)}: <b>${esc(m.price_fmt)}</b></div><div class="small">${m.reasons.map((r) => "✓ " + esc(r)).join("<br>")}</div>${m.attention.length ? `<div class="risk small">${m.attention.map((r) => "⚠ " + esc(r)).join("<br>")}</div>` : ""}${m.differences.length ? `<div class="small muted">${m.differences.map((r) => "≠ " + esc(r)).join("<br>")}</div>` : ""}<div class="small muted">${m.extra_costs.map(esc).join(" · ")}</div><div class="small"><b>Próximo passo:</b> ${esc(m.next_action)}</div></div>`).join("") : '<p class="muted small">Nenhum imóvel compatível (≥40%).</p>'}
     <h3>Conversa</h3><div class="chat">${l.interactions.map((i) => `<div class="bubble ${i.direction}">${esc(i.content)}${i.flagged_injection ? '<br><span class="risk">⚠ possível tentativa de manipulação, tratada como texto</span>' : ""}<small>${esc(i.author)} · ${dt(i.created_at)}</small></div>`).join("") || '<p class="muted small">Sem mensagens.</p>'}</div>
     ${canOperate() ? `<div class="card"><h3>Registrar mensagem recebida</h3><p class="small muted">Use para lançar o que o cliente respondeu por outro canal (ou para testar o SDR).</p><form id="simForm" class="stack"><textarea id="simText" placeholder="Ex.: Quero 3 quartos em Icaraí até 900 mil, financiamento, 3 meses"></textarea><button class="primary">Enviar ao agente</button></form></div>` : ""}
+    <div id="leadManage"></div>
     <h3>Histórico de ações</h3>${l.actions.map((a) => `<div class="small">${dt(a.created_at)} · <b>${esc(a.type_label)}</b> · ${esc(st(a.status))}</div>`).join("") || '<p class="muted small">Nenhuma.</p>'}`);
+  if (canOperate()) renderLeadManage(l);
   $("#simForm")?.addEventListener("submit", async (e) => {
     e.preventDefault();
     try { const r = await api(`/leads/${id}/inbound`, { method: "POST", body: { text: $("#simText").value } }); toast(r.opt_out ? "Pedido de não contato registrado." : `Nota ${r.score?.old} → ${r.score?.new}. ${r.actions.length} ação(ões) sugerida(s).`); history.back(); setTimeout(() => openLead(id), 50); refreshPending(); }
@@ -209,7 +212,9 @@ async function loadProps() {
     <div><b>${brl(p.price)}</b> <span class="small muted">${brl(p.price_per_m2)}/m²</span>${p.price_history.length > 1 ? ' <span class="badge ok">preço reduzido</span>' : ""}</div>
     ${p.published ? '<div class="small" style="color:var(--ok);margin-top:6px">● Publicado na vitrine</div>' : ""}
     <button class="block buyers" data-code="${esc(p.code)}" style="margin-top:10px;width:100%">Ver compradores compatíveis</button>
+    ${canOperate() ? `<button class="block" data-edit="${p.id}" style="margin-top:8px;width:100%">✏️ Editar (preço, status, dados)</button>` : ""}
     ${canOperate() && p.status === "disponivel" ? `<div class="actions-row"><button data-notify="${p.id}">💬 Avisar compatíveis</button><button data-pub="${p.id}" data-on="${p.published ? 0 : 1}">${p.published ? "Tirar da vitrine" : "Publicar na vitrine"}</button></div>${p.published ? `<button class="block" data-share="${esc(p.code)}" style="margin-top:8px;width:100%">🔗 Compartilhar anúncio</button>` : ""}` : ""}</div>`).join("") || '<div class="card center muted">Nenhum imóvel cadastrado. Toque em “Novo imóvel”.</div>';
+  $$("[data-edit]").forEach((b) => b.addEventListener("click", () => editPropSheet(rows.find((x) => x.id === b.dataset.edit))));
   $$("[data-pub]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/properties/${b.dataset.pub}/publish`, { method: "POST", body: { published: b.dataset.on === "1" } }); toast(b.dataset.on === "1" ? "Publicado na vitrine" : "Removido da vitrine"); loadProps(); } catch (e) { toast(e.message); } }));
   $$("[data-notify]").forEach((b) => b.addEventListener("click", async () => { b.disabled = true; try { const r = await api(`/properties/${b.dataset.notify}/notify-buyers`, { method: "POST" }); toast(r.created ? `${r.created} mensagem(ns) prontas em “Aprovar”.` : "Nenhum comprador novo para avisar (já avisados, sem compatíveis ou com limite de contato)."); refreshPending(); } catch (e) { toast(e.message); } b.disabled = false; }));
   $$("[data-share]").forEach((b) => b.addEventListener("click", () => shareLink(location.origin + "/imoveis?c=" + encodeURIComponent(b.dataset.share), "Imóvel à venda em Niterói")));
@@ -228,6 +233,7 @@ async function loadVisits() {
 
 // ---------------------------------------------------------------- mercado
 async function loadMarket() {
+  renderMarketForm();
   const [m, o] = await Promise.all([api("/market"), api("/opportunities")]);
   $("#marketHealth").textContent = (m.health.alerta ? m.health.alerta + ". " : "") + "Todo dado mostra fonte, data e confiabilidade; nada é estimado sem fonte.";
   $("#opps").innerHTML = o.map((x) => `<div class="item"><div class="head"><b>${esc(x.title)}</b><span class="badge">${x.score} pts</span></div><div class="meta"><span>${esc(x.neighborhood)}</span><span>${esc(x.status.replace(/_/g, " "))}</span><span>fonte: ${esc(x.source)}</span></div>${x.injection_flags ? '<div class="risk">⚠ anúncio com conteúdo suspeito</div>' : ""}<details><summary>Composição da nota</summary><div class="small">${Object.entries(x.breakdown || {}).map(([k, v]) => `<b>${k.replace(/_/g, " ")}</b> ${v.points}/${v.max}: ${esc(v.why)}`).join("<br>")}</div></details></div>`).join("") || '<p class="muted small">Nenhuma.</p>';
@@ -295,7 +301,8 @@ async function loadSettings() {
   $("#integrations").innerHTML = Object.entries(h.integrations).map(([k, v]) => `<div class="small">${names[k] || k}: <span class="badge ${v === "mock" ? "warn" : "ok"}">${lbl(v)}</span></div>`).join("") + `<div class="small">Redação por IA: <span class="badge ${h.llm === "mock" ? "warn" : "ok"}">${h.llm === "mock" ? "modelos de texto prontos" : "Claude API"}</span></div>`;
   if (isAdmin) {
     const us = await api("/users");
-    $("#usersList").innerHTML = us.map((u) => `<div class="item small"><div class="head"><b>${esc(u.name)}</b><span class="badge ${u.active ? "" : "danger"}">${esc(u.role)}${u.active ? "" : " · inativo"}</span></div><div class="muted">${esc(u.email)} · último acesso ${u.last_login_at ? dt(u.last_login_at) : "nunca"}</div>${u.active && u.id !== ME.id ? `<div class="actions-row"><button data-reset="${u.id}">Redefinir senha</button><button data-deact="${u.id}">Desativar</button></div>` : ""}</div>`).join("");
+    $("#usersList").innerHTML = us.map((u) => `<div class="item small"><div class="head"><b>${esc(u.name)}</b><span class="badge ${u.active ? "" : "danger"}">${esc(u.role)}${u.active ? "" : " · inativo"}</span></div><div class="muted">${esc(u.email)} · último acesso ${u.last_login_at ? dt(u.last_login_at) : "nunca"}</div>${u.active && u.id !== ME.id ? `<div class="actions-row"><button data-rename="${u.id}" data-name="${esc(u.name)}">Editar nome</button><button data-reset="${u.id}">Redefinir senha</button><button data-deact="${u.id}">Desativar</button></div>` : ""}</div>`).join("");
+    $$("[data-rename]").forEach((b) => b.addEventListener("click", async () => { const n = prompt("Nome do usuário:", b.dataset.name); if (!n) return; try { await api(`/users/${b.dataset.rename}`, { method: "PATCH", body: { name: n } }); toast("Nome atualizado"); if (b.dataset.rename === ME.id) { ME.name = n; $("#whoami").textContent = `${ME.name} (${ME.email}) · perfil ${ME.role}`; } loadSettings(); } catch (e) { toast(e.message); } }));
     $$("[data-reset]").forEach((b) => b.addEventListener("click", async () => { const pw = prompt("Nova senha provisória (mín. 10 caracteres). Informe ao usuário e peça que troque no primeiro acesso:"); if (!pw) return; try { await api(`/users/${b.dataset.reset}/password`, { method: "POST", body: { new_password: pw } }); toast("Senha redefinida"); } catch (e) { toast(e.message); } }));
     $$("[data-deact]").forEach((b) => b.addEventListener("click", async () => { if (!confirm("Desativar este usuário?")) return; try { await api(`/users/${b.dataset.deact}/deactivate`, { method: "POST" }); loadSettings(); } catch (e) { toast(e.message); } }));
   }
@@ -414,4 +421,122 @@ function loadLinks() {
     `<div class="note">Dica: a vitrine só mostra imóveis que você publicar (em Imóveis → “Publicar na vitrine”).</div>`;
   $$("[data-link]").forEach((b) => b.addEventListener("click", () => shareLink(links[b.dataset.link][1], links[b.dataset.link][0])));
   return Promise.resolve();
+}
+
+
+// ---------------------------------------------------------------- CRM: gestão do lead, visitas, negociação, imóvel, mercado
+const LOST = ["Preço acima do orçamento", "Comprou com outra imobiliária", "Financiamento negado", "Desistiu da compra", "Sem imóvel compatível na carteira", "Não respondeu", "Outro"];
+const localInput = (iso) => { const d = iso ? new Date(iso + (/[Z+]/.test(iso.slice(-6)) ? "" : "Z")) : new Date(Date.now() + 864e5); d.setMinutes(d.getMinutes() - d.getTimezoneOffset()); return d.toISOString().slice(0, 16); };
+async function renderLeadManage(l) {
+  const props = await api("/properties?status=disponivel").catch(() => []);
+  const pref = new Set([...(l.interested_property_ids || []), ...l.matches.map((m) => m.property_id)]);
+  const sorted = [...props].sort((a, b) => (pref.has(b.id) - pref.has(a.id)));
+  const propOpts = sorted.map((p) => `<option value="${p.id}">${esc(p.code)} · ${esc(p.neighborhood)} · ${brl(p.price)}${pref.has(p.id) ? " ★" : ""}</option>`).join("");
+  const stageOpts = Object.entries(STAGES).map(([k, v]) => `<option value="${k}" ${k === l.stage ? "selected" : ""}>${v}</option>`).join("");
+  $("#leadManage").innerHTML = `<h3>Gerenciar</h3>
+  <details class="card"><summary><b>✏️ Mudar etapa / registrar venda ou perda</b></summary><form id="stForm" class="stack">
+    <select name="stage">${stageOpts}</select>
+    <select name="lost_reason" class="hidden"><option value="">Motivo da perda…</option>${LOST.map((x) => `<option>${x}</option>`).join("")}</select>
+    <input name="deal_value" type="number" min="0" step="1000" placeholder="Valor da venda (R$)" class="hidden" inputmode="numeric">
+    <input name="evidence" placeholder="O que aconteceu? (ex.: assinou a proposta)" required>
+    <button class="primary">Salvar etapa</button></form></details>
+  <details class="card"><summary><b>📅 Agendar visita</b></summary><form id="visForm" class="stack">
+    <select name="property_id" required>${propOpts}</select>
+    <input name="when_local" type="datetime-local" value="${localInput()}" required>
+    <input name="note" placeholder="Observação (opcional)">
+    <button class="primary">Agendar</button></form><p class="small muted">★ = imóveis de interesse ou recomendados para este cliente.</p></details>
+  <details class="card"><summary><b>🤝 Negociação e proposta</b></summary><form id="negForm" class="stack">
+    <select name="property_id" required>${propOpts}</select>
+    <input name="offer" type="number" min="0" step="1000" placeholder="Valor oferecido pelo cliente (R$)" inputmode="numeric">
+    <input name="conditions" placeholder="Condições (ex.: 30% entrada + financiamento Caixa)">
+    <label class="check"><input type="checkbox" name="draft"> <span>Gerar rascunho de proposta (vai para sua aprovação)</span></label>
+    <button class="primary">Analisar</button></form><div id="negOut"></div></details>
+  <details class="card"><summary><b>📝 Anotação e próxima ação</b></summary>
+    <form id="noteForm" class="stack"><textarea name="text" placeholder="Anotação interna (ex.: ligou, prefere andar alto)" required></textarea><button>Salvar anotação</button></form>
+    <form id="naForm" class="stack" style="margin-top:12px"><input name="next_action" placeholder="Próxima ação (ex.: enviar opções em Icaraí)" value="${esc(l.next_action || "")}"><input name="next_action_due" type="datetime-local" value="${l.next_action_due ? localInput(l.next_action_due) : ""}"><button>Salvar próxima ação</button></form></details>
+  <details class="card"><summary><b>👤 Dados de contato</b></summary><form id="ctForm" class="stack">
+    <input name="name" value="${esc(l.name)}" placeholder="Nome">
+    <input name="phone" placeholder="Novo WhatsApp (deixe vazio para manter)" inputmode="tel">
+    <input name="email" type="email" placeholder="Novo e-mail (deixe vazio para manter)">
+    <label class="check"><input type="checkbox" name="consent" ${l.consent ? "checked disabled" : ""}> <span>Cliente autorizou contato (LGPD)</span></label>
+    <button>Salvar</button></form></details>
+  <details class="card danger"><summary><b>🗑️ Excluir dados (pedido do cliente, LGPD)</b></summary><p class="small">Cria um pedido de anonimização que precisa ser aprovado em “Aprovar”. O histórico de números é mantido sem dados pessoais.</p><button class="danger" id="delBtn">Solicitar exclusão</button></details>`;
+  const st = $("#stForm");
+  const sync = () => { st.lost_reason.classList.toggle("hidden", st.stage.value !== "oportunidade_perdida"); st.deal_value.classList.toggle("hidden", st.stage.value !== "venda_concluida"); };
+  st.stage.addEventListener("change", sync); sync();
+  const reopen = () => { history.back(); setTimeout(() => openLead(l.id), 80); };
+  st.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (st.stage.value === "oportunidade_perdida" && !st.lost_reason.value) return toast("Escolha o motivo da perda");
+    if (st.stage.value === "venda_concluida" && !st.deal_value.value) return toast("Informe o valor da venda");
+    try { await api(`/leads/${l.id}/stage`, { method: "POST", body: { stage: st.stage.value, evidence: st.evidence.value, lost_reason: st.lost_reason.value || null, deal_value: st.deal_value.value ? Number(st.deal_value.value) : null } }); toast("Etapa atualizada"); reopen(); } catch (err) { toast(err.message); }
+  });
+  $("#visForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = e.target;
+    try { await api("/visits", { method: "POST", body: { lead_id: l.id, property_id: f.property_id.value, when_local: f.when_local.value, note: f.note.value || null } }); toast("Visita agendada"); reopen(); } catch (err) { toast(err.message); }
+  });
+  $("#negForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = e.target;
+    try {
+      const r = await api("/negotiation/analyze", { method: "POST", body: { lead_id: l.id, property_id: f.property_id.value, offer: f.offer.value ? Number(f.offer.value) : null, conditions: f.conditions.value || null, draft_proposal: f.draft.checked && !!f.offer.value } });
+      const args = Object.entries(r.suggested_arguments || {}).map(([o, a]) => `<b>${esc(o.replace(/_/g, " "))}</b><ul>${a.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>`).join("") || '<p class="small muted">Nenhuma objeção registrada para este cliente.</p>';
+      const m = r.market_reference || {};
+      $("#negOut").innerHTML = `<div class="msg small">Pedido: <b>${brl(r.asking_price)}</b>${r.offer ? ` · oferta ${brl(r.offer)} · diferença ${r.gap_pct}%<br><b>${esc(r.assessment)}</b>` : ""}<br>R$/m² do imóvel: ${brl(m.preco_m2_imovel)} · média da carteira no bairro: ${m.preco_m2_medio_carteira_bairro ? brl(m.preco_m2_medio_carteira_bairro) + " (n=" + m.amostra + ")" : "sem dados"}<br><span class="muted">${esc(m.aviso || "")}</span></div><h3>Argumentos sugeridos</h3>${args}<div class="risk small">${(r.guardrails || []).map(esc).join("<br>")}</div>${r.proposal_action ? `<button class="primary block" data-go="approvals" style="width:100%;margin-top:8px">Rascunho criado: revisar em Aprovar</button>` : ""}`;
+      if (r.proposal_action) refreshPending();
+    } catch (err) { toast(err.message); }
+  });
+  $("#noteForm").addEventListener("submit", async (e) => { e.preventDefault(); try { await api(`/leads/${l.id}/note`, { method: "POST", body: { text: e.target.text.value } }); toast("Anotação salva"); reopen(); } catch (err) { toast(err.message); } });
+  $("#naForm").addEventListener("submit", async (e) => { e.preventDefault(); const f = e.target; try { await api(`/leads/${l.id}`, { method: "PATCH", body: { next_action: f.next_action.value || null, next_action_due: f.next_action_due.value ? new Date(f.next_action_due.value).toISOString() : null } }); toast("Próxima ação salva"); reopen(); } catch (err) { toast(err.message); } });
+  $("#ctForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = e.target; const body = {};
+    if (f.name.value && f.name.value !== l.name) body.name = f.name.value;
+    if (f.phone.value) body.phone = f.phone.value;
+    if (f.email.value) body.email = f.email.value;
+    if (!l.consent && f.consent.checked) body.consent = true;
+    if (!Object.keys(body).length) return toast("Nada para alterar");
+    try { await api(`/leads/${l.id}`, { method: "PATCH", body }); toast("Dados atualizados"); reopen(); } catch (err) { toast(err.message); }
+  });
+  $("#delBtn").addEventListener("click", async () => { if (!confirm("Criar pedido de exclusão dos dados deste cliente?")) return; try { await api(`/leads/${l.id}/delete-request`, { method: "POST" }); toast("Pedido criado: aprove em “Aprovar”."); refreshPending(); } catch (err) { toast(err.message); } });
+}
+function editPropSheet(p) {
+  if (!p) return;
+  openSheet(`<h1>Editar ${esc(p.code)}</h1>
+  <div class="card"><h3>Preço</h3><form id="prForm" class="stack"><input name="new_price" type="number" min="1" step="1000" value="${p.price}" inputmode="numeric" required><input name="reason" placeholder="Motivo (ex.: proprietário aceitou reduzir)"><button class="primary">Alterar preço</button></form><p class="small muted">Fica no histórico. Se baixar, o agente avisa os clientes interessados (com sua aprovação).</p></div>
+  <div class="card"><h3>Status</h3><form id="psForm" class="stack"><select name="status">${["disponivel", "reservado", "vendido", "suspenso"].map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}</select><button>Salvar status</button></form>
+    <button id="avBtn" style="margin-top:8px;width:100%">✔ Confirmar que continua disponível</button><p class="small muted">Disponibilidade confirmada em: ${dt(p.availability_confirmed_at)}</p></div>
+  <div class="card"><h3>Dados do anúncio</h3><form id="pdForm" class="stack">
+    <input name="title" value="${esc(p.title)}">
+    <div class="actions-row" style="margin:0"><input name="bedrooms" type="number" min="0" value="${p.bedrooms}" placeholder="Quartos"><input name="parking" type="number" min="0" value="${p.parking}" placeholder="Vagas"></div>
+    <div class="actions-row" style="margin:0"><input name="area_m2" type="number" min="1" value="${p.area_m2}" placeholder="Área m²"><input name="condo_fee" type="number" min="0" value="${p.condo_fee ?? ""}" placeholder="Condomínio R$"></div>
+    <input name="iptu_year" type="number" min="0" value="${p.iptu_year ?? ""}" placeholder="IPTU/ano R$">
+    <input name="features" value="${esc((p.features || []).join(", "))}" placeholder="Características, separadas por vírgula">
+    <textarea name="description" placeholder="Descrição do anúncio">${esc(p.description || "")}</textarea>
+    <button class="primary">Salvar dados</button></form></div>`);
+  const back = () => { history.back(); setTimeout(loadProps, 80); };
+  $("#prForm").addEventListener("submit", async (e) => { e.preventDefault(); try { const r = await api(`/properties/${p.id}/price-change`, { method: "POST", body: { new_price: Number(e.target.new_price.value), reason: e.target.reason.value } }); toast(r.action?.status === "executed" ? "Preço alterado" : `Pedido de alteração: ${st(r.action?.status)}`); back(); } catch (err) { toast(err.message); } });
+  $("#psForm").addEventListener("submit", async (e) => { e.preventDefault(); try { await api(`/properties/${p.id}`, { method: "PATCH", body: { status: e.target.status.value } }); toast("Status salvo"); back(); } catch (err) { toast(err.message); } });
+  $("#avBtn").addEventListener("click", async () => { try { await api(`/properties/${p.id}/confirm-availability`, { method: "POST" }); toast("Disponibilidade confirmada"); back(); } catch (err) { toast(err.message); } });
+  $("#pdForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = e.target; const n = (v) => (v === "" ? null : Number(v));
+    const body = { title: f.title.value, bedrooms: n(f.bedrooms.value) ?? 0, parking: n(f.parking.value) ?? 0, area_m2: n(f.area_m2.value), condo_fee: n(f.condo_fee.value), iptu_year: n(f.iptu_year.value), description: f.description.value || null, features: f.features.value.split(",").map((s) => s.trim()).filter(Boolean) };
+    try { await api(`/properties/${p.id}`, { method: "PATCH", body }); toast("Dados salvos"); back(); } catch (err) { toast(err.message); }
+  });
+}
+function renderMarketForm() {
+  if (!canOperate() || $("#mktForm")) return;
+  $("#market").insertAdjacentHTML("beforeend", `<div class="card" id="mktForm"><h3>➕ Adicionar dado de mercado</h3><p class="small muted">Só entra com fonte. Ex.: preço médio do m² do índice FipeZAP, valor de ITBI, laudo de avaliação.</p><form class="stack">
+    <select name="neighborhood">${NBS.map((n) => `<option>${n}</option>`).join("")}</select>
+    <select name="topic"><option value="preco_m2">Preço médio do m² (R$)</option><option value="valorizacao_12m">Valorização em 12 meses (%)</option><option value="condominio_medio">Condomínio médio (R$)</option><option value="perfil">Perfil do bairro (texto)</option><option value="lancamento">Lançamento imobiliário (texto)</option></select>
+    <input name="value" placeholder="Valor (número ou texto)" required>
+    <input name="source" placeholder="Fonte (obrigatória), ex.: Índice FipeZAP" required>
+    <input name="source_url" type="url" placeholder="Link da fonte (opcional)">
+    <input name="reference_date" type="date">
+    <select name="confidence"><option value="alta">Confiabilidade alta</option><option value="media" selected>Confiabilidade média</option><option value="baixa">Confiabilidade baixa</option></select>
+    <button class="primary">Salvar</button></form></div>`);
+  $("#mktForm form").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = e.target; const v = f.value.value.trim(); const num = Number(v.replace(/\./g, "").replace(",", "."));
+    const row = { neighborhood: f.neighborhood.value, topic: f.topic.value, source: f.source.value, source_url: f.source_url.value || null, reference_date: f.reference_date.value || null, confidence: f.confidence.value };
+    if (["perfil", "lancamento"].includes(f.topic.value) || Number.isNaN(num)) row.value_text = v; else row.value_num = num;
+    try { const r = await api("/market/import", { method: "POST", body: { rows: [row] } }); if (r.errors.length) throw new Error(r.errors[0].error); toast("Dado de mercado salvo"); f.reset(); loadMarket(); } catch (err) { toast(err.message); }
+  });
 }

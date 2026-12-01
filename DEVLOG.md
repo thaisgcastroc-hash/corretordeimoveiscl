@@ -55,3 +55,9 @@
 - Segurança: no modo manual nada é marcado como enviado sem a corretora; vitrine sem dados privados; limite por IP nos formulários.
 - Migração aditiva automática para não quebrar o banco já em produção (testada em SQLite e PostgreSQL).
 - 123 testes.
+
+## 01/12/2026: sessão 2b (funções do MVP sem tela)
+- Auditoria: funções da API sem botão no app (etapa/venda/perda, negociação, visita manual, edição de imóvel/preço, LGPD, dados de mercado).
+- Tudo exposto no app; novos endpoints: PATCH de lead e imóvel, anotação, criação de visita, renomear usuário.
+- Correção: datas com fuso vindas do celular normalizadas para UTC.
+- 132 testes.

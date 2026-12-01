@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **123 passed** (≈7 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **123 passed** (≈18 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **132 passed** (≈8 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **123 passed** (≈18 s; rodada antes dos 9 testes de CRM) |
 
 | Arquivo | Testes |
 |---|---|
@@ -18,6 +18,7 @@
 | `tests/test_resilience_e2e.py` | 13 |
 | `tests/test_auth.py` | 12 |
 | `tests/test_opportunities.py` | 16 |
+| `tests/test_crm.py` | 9 |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -31,6 +32,22 @@
 | Migração | coluna nova criada em banco SQLite existente (teste) e em PostgreSQL existente (manual: 30 imóveis preservados, nenhum publicado por engano) |
 
 Verificação manual: Chromium emulando iPhone 13. Fluxo vitrine → detalhe → "Tenho interesse" → formulário → confirmação; "Quero vender"; no app, Hoje, Aprovar (botão "Enviar no WhatsApp"), Links, Novo lead e Imóveis. Sem erros de console e sem rolagem horizontal.
+
+## Funções de CRM no app (sessão 2b)
+`tests/test_crm.py`:
+- registrar venda alimenta VGV e comissão;
+- perda com motivo aparece nos motivos de perda;
+- visita no horário de Brasília convertida para UTC, etapa atualizada, sem duplicar;
+- próxima ação com fuso convertida (sem quebrar a lista "Hoje");
+- anotação, edição de contato e consentimento;
+- preço pelo app executado e no histórico;
+- vendido sai da vitrine;
+- rascunho de proposta vai para aprovação;
+- exclusão LGPD exige aprovação;
+- renomear usuário;
+- assistente não edita.
+
+Verificação manual no iPhone emulado: seções de gestão do lead, registro de venda (VGV atualizado no painel), análise de negociação e edição de imóvel, sem erros de console.
 
 ## Cobertura dos requisitos (seção 20)
 

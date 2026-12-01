@@ -26,6 +26,16 @@ O app junta clientes de vários canais, diz quem está mais perto de comprar, cr
 3. Quando o cliente responder no WhatsApp, abra o lead e use **"Registrar mensagem recebida"** com o que ele disse. O agente atualiza preferências, nota e etapa, e sugere a próxima mensagem.
 4. Entrou imóvel novo? No imóvel, toque em **"💬 Avisar compatíveis"**. As mensagens para todos os compradores que combinam vão para "Aprovar".
 
+## Na ficha de cada cliente (toque no nome → "Gerenciar")
+- **Mudar etapa:** inclui **registrar a venda** (com valor, que entra no VGV e nas comissões do painel) e **marcar como perdido** (com motivo, que alimenta o diagnóstico de "por que estou perdendo vendas").
+- **Agendar visita:** escolha o imóvel (★ = os que combinam com o cliente) e o horário.
+- **Negociação e proposta:** informe a oferta do cliente. O agente compara com o preço e com a carteira, sugere argumentos para as objeções dele e, se quiser, gera um rascunho de proposta para você aprovar.
+- **Anotação e próxima ação:** o que ficou combinado e quando retomar (aparece em "Hoje").
+- **Dados de contato** e **Excluir dados** (quando o cliente pedir, pela LGPD).
+
+## Nos imóveis
+- **Editar:** alterar preço (fica no histórico e, se baixar, o agente avisa os interessados), status (vendido/reservado tira da vitrine), confirmar disponibilidade e dados do anúncio.
+
 ## O que o agente faz sozinho
 - Dá nota de 0 a 100 a cada cliente e explica o porquê.
 - Cruza clientes com imóveis.
