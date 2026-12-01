@@ -22,7 +22,9 @@ O app junta clientes de vários canais, diz quem está mais perto de comprar, cr
    - proprietários querendo vender
    - clientes quentes sem contato
    - acompanhamentos do dia
-2. Toque em **"mensagens prontas"**. Em cada uma: leia, ajuste o texto se quiser e toque em **📲 Enviar no WhatsApp**. Seu WhatsApp abre com o texto pronto; é só enviar.
+2. Toque em **"mensagens prontas"**. Em cada uma: leia, ajuste o texto se quiser e toque em **📲 Enviar**. A conversa abre com o texto pronto; é só apertar enviar.
+   - **No computador:** o botão abre direto o **WhatsApp Web**, sempre na mesma aba. Deixe o WhatsApp Web conectado (abra web.whatsapp.com uma vez e escaneie o QR code com o celular).
+   - **No celular:** abre o aplicativo do WhatsApp.
 3. Quando o cliente responder no WhatsApp, abra o lead e use **"Registrar mensagem recebida"** com o que ele disse. O agente atualiza preferências, nota e etapa, e sugere a próxima mensagem.
 4. Entrou imóvel novo? No imóvel, toque em **"💬 Avisar compatíveis"**. As mensagens para todos os compradores que combinam vão para "Aprovar".
 
