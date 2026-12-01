@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0f6e6e">
+<title>Encontre seu imóvel em Niterói</title>
+<meta name="description" content="Conte o que você procura e receba opções selecionadas.">
+<link rel="icon" href="/static/icons/favicon.png">
+<link rel="stylesheet" href="/static/styles.css">
+<link rel="stylesheet" href="/static/public.css">
+</head>
+<body class="public" data-page="buyer">
+<header class="pub-top"><img src="/static/icons/icon-192.png" alt="" width="36" height="36"><div><strong class="brand-name">Imóveis em Niterói</strong><div class="small muted" id="creci"></div></div></header>
+<main class="pub">
+
+<div id="propBox" class="card hidden"></div>
+<h1 id="formTitle">Encontre seu imóvel em Niterói</h1>
+<p class="muted" id="formSub">Conte o que você procura e receba opções selecionadas pelo WhatsApp. Leva 1 minuto.</p>
+<form id="pubForm" class="stack">
+<label>Seu nome<input name="name" required minlength="2" autocomplete="name"></label>
+<label>WhatsApp (com DDD)<input name="phone" required inputmode="tel" autocomplete="tel" placeholder="(21) 99999-9999"></label>
+<label>E-mail (opcional)<input name="email" type="email" autocomplete="email"></label>
+<label id="refBox" class="hidden">Quem te indicou?<input name="referrer"></label>
+<label>O que você procura?<textarea name="interest" placeholder="Ex.: apartamento de 3 quartos em Icaraí ou Santa Rosa, até R$ 900 mil, com vaga. Vou financiar."></textarea></label>
+<label class="check"><input type="checkbox" name="consent" required> <span>Autorizo <b class="brand-name">a corretora</b> a falar comigo por WhatsApp, telefone ou e-mail sobre imóveis.</span></label>
+<input class="hp" name="website" tabindex="-1" autocomplete="off" aria-hidden="true">
+<button class="primary big">Quero receber opções</button>
+<p class="err" id="err"></p>
+</form>
+<div id="done" class="card hidden center"><h2>✅ Recebido!</h2><p id="doneMsg"></p><p><a href="/imoveis">Ver imóveis disponíveis</a></p></div>
+</main>
+<footer class="pub-foot small muted">Seus dados são usados apenas para este atendimento, conforme a LGPD. Para não receber mais mensagens, responda SAIR a qualquer momento.</footer>
+<script src="/static/public.js"></script>
+</body>
+</html>

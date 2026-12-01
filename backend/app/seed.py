@@ -98,6 +98,7 @@ def seed(session: Session, force: bool = False) -> dict:
                      commission_pct=5.0, is_fictitious=True, source="carteira_propria",
                      description="Imóvel fictício para testes do sistema.",
                      price_history=[{"date": listed.isoformat(timespec="seconds"), "price": price}])
+        p.published = i <= 16  # vitrine de demonstração
         if i in (3, 17):
             p.status = "vendido"
         if i == 24:

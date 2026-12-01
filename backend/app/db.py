@@ -50,7 +50,38 @@ def init_engine(url: str):
     SessionLocal = sessionmaker(bind=_engine, expire_on_commit=False, future=True)
     from . import models  # noqa: F401  (registra tabelas)
     Base.metadata.create_all(_engine)
+    add_missing_columns(_engine)
     return _engine
+
+
+def add_missing_columns(engine) -> list[str]:
+    """Migração aditiva e segura: cria colunas novas que ainda não existem em bancos já em produção.
+    Só ADICIONA colunas (nunca remove/altera). Colunas novas devem ser anuláveis ou ter default simples."""
+    from sqlalchemy import inspect, text
+    insp = inspect(engine)
+    added = []
+    with engine.begin() as conn:
+        for table in Base.metadata.sorted_tables:
+            if not insp.has_table(table.name):
+                continue
+            existing = {c["name"] for c in insp.get_columns(table.name)}
+            for col in table.columns:
+                if col.name in existing:
+                    continue
+                coltype = col.type.compile(dialect=engine.dialect)
+                default = ""
+                if col.default is not None and getattr(col.default, "is_scalar", False):
+                    v = col.default.arg
+                    if isinstance(v, bool):
+                        default = " DEFAULT " + (("TRUE" if v else "FALSE") if engine.dialect.name == "postgresql"
+                                                  else ("1" if v else "0"))
+                    elif isinstance(v, (int, float)):
+                        default = f" DEFAULT {v}"
+                    elif isinstance(v, str):
+                        default = " DEFAULT '" + v.replace("'", "''") + "'"
+                conn.execute(text(f'ALTER TABLE {table.name} ADD COLUMN "{col.name}" {coltype}{default}'))
+                added.append(f"{table.name}.{col.name}")
+    return added
 
 
 def get_engine():

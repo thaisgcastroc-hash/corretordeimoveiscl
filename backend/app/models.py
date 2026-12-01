@@ -102,6 +102,7 @@ class Property(Base):
     is_fictitious: Mapped[bool] = mapped_column(Boolean, default=False)
     matched_at: Mapped[datetime | None] = mapped_column(DateTime)  # última busca reversa por compradores
     matched_signature: Mapped[str | None] = mapped_column(String(64))  # preço/status na última busca
+    published: Mapped[bool] = mapped_column(Boolean, default=False)  # visível na vitrine pública (decisão humana)
     listed_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=utcnow, onupdate=utcnow)

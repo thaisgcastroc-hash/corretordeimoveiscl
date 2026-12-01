@@ -49,6 +49,8 @@ class Settings:
     llm_daily_budget_usd: float = field(default_factory=lambda: float(os.getenv("LLM_DAILY_BUDGET_USD", "2.0")))
 
     # WhatsApp Business Cloud API (Meta)
+    # Sem WHATSAPP_TOKEN: "manual" (padrão; a corretora envia com um toque pelo próprio WhatsApp) ou "mock"
+    whatsapp_mode: str = field(default_factory=lambda: os.getenv("WHATSAPP_MODE", "manual"))
     whatsapp_token: str = field(default_factory=lambda: os.getenv("WHATSAPP_TOKEN", ""))
     whatsapp_phone_number_id: str = field(default_factory=lambda: os.getenv("WHATSAPP_PHONE_NUMBER_ID", ""))
     whatsapp_verify_token: str = field(default_factory=lambda: os.getenv("WHATSAPP_VERIFY_TOKEN", ""))

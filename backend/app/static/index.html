@@ -39,6 +39,7 @@
 
   <main>
     <section id="home" class="view">
+      <div id="today"></div>
       <button class="primary big block" id="runCycle">▶ Executar ciclo do agente</button>
       <div class="kpis" id="kpis"></div>
       <div class="card"><h3>Diagnóstico</h3><div id="bottlenecks"></div></div>
@@ -61,6 +62,7 @@
     </section>
 
     <section id="leads" class="view">
+      <div class="actions-row op-only" style="margin:0 0 12px"><button class="primary" id="newLeadBtn">＋ Novo lead</button><button id="importBtn">⇪ Importar planilha</button></div>
       <div class="filters">
         <input id="leadSearch" type="search" placeholder="Buscar por nome">
         <div class="seg" id="tempSeg">
@@ -80,6 +82,7 @@
 
     <section id="more" class="view">
       <div class="menu">
+        <button data-go="links">🔗 Links para captar clientes</button>
         <button data-go="properties">🏠 Imóveis</button>
         <button data-go="visits">📅 Visitas</button>
         <button data-go="market">📈 Mercado e captação</button>
@@ -91,7 +94,8 @@
       <p class="muted small center" id="whoami"></p>
     </section>
 
-    <section id="properties" class="view"><div id="propsList" class="list"></div></section>
+    <section id="properties" class="view"><button class="primary big block op-only" id="newPropBtn" style="margin-bottom:12px">＋ Novo imóvel</button><div id="propsList" class="list"></div></section>
+    <section id="links" class="view"><div id="linksBody"></div></section>
     <section id="visits" class="view"><div id="visitsList" class="list"></div></section>
     <section id="market" class="view">
       <div id="marketHealth" class="note"></div>

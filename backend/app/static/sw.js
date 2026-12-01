@@ -1,6 +1,6 @@
 // Service worker: guarda apenas a "casca" do app (HTML/CSS/JS/ícones) para abrir rápido.
 // Dados de clientes (/api) NUNCA são armazenados no aparelho.
-const CACHE = "imob-shell-v1";
+const CACHE = "imob-shell-v2";
 const SHELL = ["/", "/static/styles.css", "/static/app.js", "/manifest.webmanifest",
   "/static/icons/icon-192.png", "/static/icons/apple-touch-icon.png", "/static/icons/favicon.png"];
 self.addEventListener("install", (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL))); self.skipWaiting(); });
