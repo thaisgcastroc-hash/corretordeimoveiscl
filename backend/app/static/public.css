@@ -13,3 +13,7 @@ a.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 a.btn.block{display:flex;width:100%}
 .prop-price{font-size:22px;font-weight:700}
 .demo{background:var(--warn-bg);color:var(--warn);border-radius:8px;padding:2px 8px;font-size:12px}
+
+.cover-img{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;margin-bottom:10px;background:var(--accent-2)}
+.gallery{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;gap:8px;margin-bottom:6px;border-radius:12px}
+.gallery img{flex:0 0 100%;width:100%;aspect-ratio:4/3;object-fit:cover;scroll-snap-align:center;border-radius:12px}

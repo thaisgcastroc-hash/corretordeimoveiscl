@@ -39,8 +39,10 @@
 
   <main>
     <section id="home" class="view">
+      <div id="onboard"></div>
       <div id="today"></div>
-      <button class="primary big block" id="runCycle">▶ Executar ciclo do agente</button>
+      <button class="primary big block adv" id="runCycle">▶ Executar ciclo do agente</button>
+      <details id="numbers" class="card numbers"><summary><b>📊 Números do negócio</b></summary>
       <div class="kpis" id="kpis"></div>
       <div class="card"><h3>Diagnóstico</h3><div id="bottlenecks"></div></div>
       <div class="card"><h3>Funil</h3><div id="funnel"></div></div>
@@ -48,6 +50,7 @@
       <div class="card"><h3>Motivos de perda</h3><div id="losses"></div></div>
       <div class="card"><h3>Imóveis mais procurados</h3><div id="topProps"></div></div>
       <div class="card"><h3>Reativação</h3><div id="reactivation"></div></div>
+      </details>
     </section>
 
     <section id="approvals" class="view">
@@ -85,10 +88,11 @@
         <button data-go="links">🔗 Links para captar clientes</button>
         <button data-go="properties">🏠 Imóveis</button>
         <button data-go="visits">📅 Visitas</button>
-        <button data-go="market">📈 Mercado e captação</button>
-        <button data-go="runs">🧾 Execuções e auditoria</button>
+        <button data-go="market" class="adv">📈 Mercado e captação</button>
+        <button data-go="runs" class="adv">🧾 Execuções e auditoria</button>
         <button data-go="settings">⚙️ Configurações</button>
         <button id="installBtn" class="hidden">📲 Instalar na tela inicial</button>
+        <label class="check adv-toggle"><input type="checkbox" id="advToggle"> <span>Mostrar funções avançadas (modo do agente, execuções, mercado, painel completo)</span></label>
         <button id="logoutBtn">↩ Sair</button>
       </div>
       <p class="muted small center" id="whoami"></p>
@@ -104,9 +108,9 @@
     </section>
     <section id="runs" class="view"><div id="runsList" class="list"></div><h3>Auditoria</h3><div id="auditList" class="list"></div></section>
     <section id="settings" class="view">
-      <div class="card"><h3>Modo operacional</h3><div id="modes"></div></div>
+      <div class="card adv"><h3>Modo operacional</h3><div id="modes"></div></div>
       <div class="card danger"><h3>Interrupção emergencial</h3><p class="small">Bloqueia na hora qualquer execução automática.</p><div id="kill"></div></div>
-      <div class="card"><h3>Integrações</h3><div id="integrations"></div></div>
+      <div class="card adv"><h3>Integrações</h3><div id="integrations"></div></div>
       <div class="card"><h3>Trocar senha</h3>
         <form id="pwForm" class="stack"><input id="pwCur" type="password" placeholder="Senha atual" autocomplete="current-password" required><input id="pwNew" type="password" placeholder="Nova senha (mín. 10 caracteres)" autocomplete="new-password" required><button class="primary">Salvar</button></form>
       </div>
@@ -121,7 +125,7 @@
   <nav class="bottom" id="nav">
     <button data-go="home" class="on"><span>🏠</span>Início</button>
     <button data-go="approvals"><span>✅</span>Aprovar<i id="pendingCount" class="dot hidden">0</i></button>
-    <button data-go="leads"><span>👥</span>Leads</button>
+    <button data-go="leads"><span>👥</span>Clientes</button>
     <button data-go="command"><span>💬</span>Assistente</button>
     <button data-go="more"><span>☰</span>Mais</button>
   </nav>

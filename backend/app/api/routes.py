@@ -75,7 +75,7 @@ def lead_out(lead: Lead, full: bool = False) -> dict:
 
 
 def prop_out(p: Property) -> dict:
-    return {"id": p.id, "code": p.code, "published": bool(p.published), "description": p.description, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
+    return {"photos": [ph.id for ph in p.photos], "id": p.id, "code": p.code, "published": bool(p.published), "description": p.description, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
             "bedrooms": p.bedrooms, "suites": p.suites, "parking": p.parking, "area_m2": p.area_m2, "price": p.price,
             "price_per_m2": p.price_per_m2, "condo_fee": p.condo_fee, "iptu_year": p.iptu_year,
             "condition": p.condition, "features": p.features, "status": p.status,
@@ -971,7 +971,8 @@ def public_prop(p: Property) -> dict:
     return {"code": p.code, "title": p.title, "neighborhood": p.neighborhood, "type": p.property_type,
             "bedrooms": p.bedrooms, "suites": p.suites, "parking": p.parking, "area_m2": p.area_m2,
             "price": p.price, "condo_fee": p.condo_fee, "iptu_year": p.iptu_year, "features": p.features,
-            "condition": p.condition, "description": p.description, "is_demo": p.is_fictitious}
+            "condition": p.condition, "description": p.description, "is_demo": p.is_fictitious,
+            "photos": [ph.id for ph in p.photos]}
 
 
 @public.get("/public/properties")
@@ -1182,3 +1183,116 @@ def rename_user(uid: str, body: UserPatch, session: Session = DB, user: User = D
     u.name = body.name.strip()
     audit(session, user.email, "user_renamed", "user", u.id)
     return user_out(u)
+
+
+
+# ------------------------------------------------------------------ fotos dos imóveis
+MAX_PHOTOS, MAX_PHOTO_BYTES = 15, 700_000
+_MAGIC = {b"\xff\xd8\xff": "image/jpeg", b"\x89PNG\r\n\x1a\n": "image/png", b"RIFF": "image/webp"}
+
+
+class PhotoIn(BaseModel):
+    data_url: str = Field(max_length=1_000_000)
+
+
+def _decode_image(data_url: str) -> tuple[bytes, str]:
+    import base64
+    import binascii
+    if not data_url.startswith("data:image/") or ";base64," not in data_url:
+        raise HTTPException(400, "Envie uma imagem (JPG, PNG ou WebP)")
+    try:
+        raw = base64.b64decode(data_url.split(";base64,", 1)[1], validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "Imagem inválida")
+    if len(raw) > MAX_PHOTO_BYTES:
+        raise HTTPException(413, "Imagem muito grande (máx. 700 KB depois de comprimida)")
+    for magic, ctype in _MAGIC.items():
+        if raw.startswith(magic) and (ctype != "image/webp" or raw[8:12] == b"WEBP"):
+            return raw, ctype
+    raise HTTPException(400, "Formato não suportado (use JPG, PNG ou WebP)")
+
+
+@api.post("/properties/{pid}/photos")
+def add_photo(pid: str, body: PhotoIn, session: Session = DB, actor=Depends(operator)):
+    from ..models import PropertyPhoto
+    p = session.get(Property, pid)
+    if not p:
+        raise HTTPException(404)
+    if len(p.photos) >= MAX_PHOTOS:
+        raise HTTPException(400, f"Máximo de {MAX_PHOTOS} fotos por imóvel")
+    raw, ctype = _decode_image(body.data_url)
+    ph = PropertyPhoto(property_id=p.id, data=raw, content_type=ctype, size_bytes=len(raw),
+                       position=(max([x.position for x in p.photos], default=-1) + 1))
+    session.add(ph)
+    session.flush()
+    session.refresh(p)
+    audit(session, actor, "photo_added", "property", p.id)
+    return prop_out(p)
+
+
+@api.delete("/properties/{pid}/photos/{photo_id}")
+def delete_photo(pid: str, photo_id: str, session: Session = DB, actor=Depends(operator)):
+    from ..models import PropertyPhoto
+    ph = session.get(PropertyPhoto, photo_id)
+    if not ph or ph.property_id != pid:
+        raise HTTPException(404)
+    session.delete(ph)
+    session.flush()
+    p = session.get(Property, pid)
+    session.refresh(p)
+    return prop_out(p)
+
+
+@api.post("/properties/{pid}/photos/{photo_id}/cover")
+def cover_photo(pid: str, photo_id: str, session: Session = DB, actor=Depends(operator)):
+    p = session.get(Property, pid)
+    if not p or photo_id not in [x.id for x in p.photos]:
+        raise HTTPException(404)
+    ordered = sorted(p.photos, key=lambda x: (x.id != photo_id, x.position))
+    for i, ph in enumerate(ordered):
+        ph.position = i
+    session.flush()
+    session.refresh(p)
+    return prop_out(p)
+
+
+@public.get("/public/photos/{photo_id}")
+def get_photo(photo_id: str, request: Request, session: Session = DB):
+    """Foto de imóvel publicado: pública (com cache). Foto de imóvel não publicado: só para usuário logado."""
+    from ..models import PropertyPhoto
+    ph = session.get(PropertyPhoto, photo_id)
+    if not ph:
+        raise HTTPException(404)
+    p = session.get(Property, ph.property_id)
+    public_ok = bool(p and p.published and p.status == "disponivel")
+    if not public_ok:
+        try:
+            auth.current_user(request, session)
+        except HTTPException:
+            raise HTTPException(404)
+    cache = "public, max-age=86400" if public_ok else "private, no-store"
+    return Response(content=ph.data, media_type=ph.content_type,
+                    headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff"})
+
+
+@api.get("/onboarding")
+def onboarding(session: Session = DB):
+    """Primeiros passos da corretora (some quando tudo estiver feito)."""
+    from ..models import PropertyPhoto
+    real_props = select(func.count()).select_from(Property).where(Property.is_fictitious.is_(False))
+    steps = [
+        {"key": "demo", "label": "Apagar os dados de demonstração", "go": "settings",
+         "done": not session.scalar(select(func.count()).select_from(Lead).where(Lead.is_fictitious.is_(True)))
+         and not session.scalar(select(func.count()).select_from(Property).where(Property.is_fictitious.is_(True)))},
+        {"key": "property", "label": "Cadastrar seus imóveis", "go": "properties",
+         "done": (session.scalar(real_props) or 0) > 0},
+        {"key": "photo", "label": "Colocar fotos nos imóveis", "go": "properties",
+         "done": bool(session.scalar(select(func.count()).select_from(PropertyPhoto).join(Property).where(
+             Property.is_fictitious.is_(False))))},
+        {"key": "publish", "label": "Publicar imóveis na vitrine", "go": "properties",
+         "done": bool(session.scalar(real_props.where(Property.published.is_(True))))},
+        {"key": "clients", "label": "Trazer seus clientes (cadastrar ou importar planilha)", "go": "leads",
+         "done": bool(session.scalar(select(func.count()).select_from(Lead).where(Lead.is_fictitious.is_(False))))},
+        {"key": "links", "label": "Divulgar os links de captação", "go": "links", "done": None},  # marcado no aparelho
+    ]
+    return {"steps": steps}

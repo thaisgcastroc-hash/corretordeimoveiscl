@@ -97,3 +97,21 @@ a.btn.wa{background:#1f9d55;border-color:#1f9d55}
 label.check{display:flex;gap:10px;align-items:flex-start;font-size:14px}label.check input{width:22px;min-height:22px;flex:0 0 auto;margin-top:2px}
 
 details.card summary{font-size:15px;color:var(--text);padding:2px 0}details.card[open] summary{margin-bottom:10px}
+
+body.simple .adv{display:none!important}
+.adv-toggle{margin-top:8px;padding:12px;border:1px dashed var(--border);border-radius:12px}
+details.numbers>summary{cursor:pointer;font-size:16px}details.numbers[open]>summary{margin-bottom:12px}
+.onboard .progress{height:8px;background:var(--accent-2);border-radius:4px;overflow:hidden;margin-bottom:10px}.onboard .progress i{display:block;height:100%;background:var(--accent)}
+.onboard .step{display:flex;gap:10px;align-items:center;width:100%;text-align:left;border:0;border-bottom:1px solid var(--border);border-radius:0;background:none;min-height:48px}
+.onboard .step.done{color:var(--muted);text-decoration:line-through}
+.thumb{width:100%;aspect-ratio:16/10;object-fit:cover;border-radius:12px;margin-bottom:10px;background:var(--accent-2)}
+.hero{width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:14px;margin-bottom:12px}
+.ph-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.ph{position:relative}.ph img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.ph button{min-height:30px;padding:2px 6px;font-size:11px;margin-top:4px;width:100%}
+.ph .del{position:absolute;top:4px;right:4px;width:30px;min-height:30px;padding:0;border-radius:50%;margin:0;background:rgba(0,0,0,.6);color:#fff;border:0}
+.ph .cover{position:absolute;left:4px;top:4px;background:var(--accent);color:#fff;font-size:11px;border-radius:6px;padding:1px 6px}
+label.btn{cursor:pointer}
+label.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);font-weight:600}
+label.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+body.simple #modeBadge:not(.danger){display:none}

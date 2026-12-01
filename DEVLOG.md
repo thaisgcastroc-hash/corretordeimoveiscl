@@ -61,3 +61,10 @@
 - Tudo exposto no app; novos endpoints: PATCH de lead e imóvel, anotação, criação de visita, renomear usuário.
 - Correção: datas com fuso vindas do celular normalizadas para UTC.
 - 132 testes.
+
+## 01/12/2026: sessão 3 (fotos, divulgar, modo simples)
+- Fotos no próprio banco (tabela `property_photos`, coluna adiada para não pesar listagens), comprimidas no navegador; acesso público só para imóveis publicados.
+- "📣 Divulgar": legendas para Instagram, status e cliente, com link rastreado; compartilhamento com foto no celular.
+- Modo simples (padrão) e "Primeiros passos" no Início; "Leads" virou "Clientes".
+- WhatsApp: no computador abre direto o WhatsApp Web (PR anterior).
+- 138 testes (SQLite e PostgreSQL).
