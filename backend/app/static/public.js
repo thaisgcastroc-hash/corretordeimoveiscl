@@ -13,7 +13,10 @@ fetch("/api/public/info").then((r) => r.json()).then((i) => {
 
 function propCard(p, full) {
   const feats = (p.features || []).map((f) => `<span class="tag">${esc(f)}</span>`).join("");
-  return `<div class="item ${full ? "" : "tap"}" ${full ? "" : `data-code="${esc(p.code)}"`}>
+  const photos = p.photos || [];
+  const media = full && photos.length ? `<div class="gallery">${photos.map((id) => `<img src="/api/public/photos/${id}" alt="Foto do imóvel" loading="lazy">`).join("")}</div>${photos.length > 1 ? `<div class="small muted center">◀ deslize para ver as ${photos.length} fotos ▶</div>` : ""}`
+    : photos.length ? `<img class="cover-img" src="/api/public/photos/${photos[0]}" alt="" loading="lazy">` : "";
+  return `<div class="item ${full ? "" : "tap"}" ${full ? "" : `data-code="${esc(p.code)}"`}>${media}
     <div class="head"><b>${esc(p.title)}</b>${p.is_demo ? '<span class="demo">demonstração</span>' : ""}</div>
     <div class="meta"><span>${esc(p.neighborhood)}</span><span>${p.bedrooms} quarto(s)</span><span>${p.parking} vaga(s)</span><span>${p.area_m2} m²</span></div>
     <div class="prop-price">${brl(p.price)}</div>

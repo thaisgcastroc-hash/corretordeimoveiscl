@@ -11,7 +11,7 @@ const TEMP = { prioritario: "Prioritário", quente: "Quente", morno: "Morno", fr
 const STATUS = { pending_approval: "aguardando aprovação", approved: "aprovada", executed: "executada", blocked: "bloqueada", rejected: "rejeitada", failed: "falhou", recorded: "recomendação", done: "concluído", done_with_errors: "concluído com erros", aborted: "abortado", running: "em execução" };
 const PARTS = { intencao: "Intenção", financeiro: "Compat. financeira", urgencia: "Urgência", engajamento: "Engajamento", carteira: "Compat. com a carteira" };
 const MODES = { 1: ["Observador", "Analisa e recomenda. Nenhuma ação externa."], 2: ["Copiloto (padrão)", "Prepara mensagens e tarefas para sua aprovação."], 3: ["Semiautônomo", "Executa só os tipos pré-autorizados; o resto pede aprovação."], 4: ["Autonomia supervisionada", "Executa rotinas autorizadas com auditoria. Ações críticas sempre pedem aprovação."] };
-const TITLES = { links: "Links de captação", home: "Início", approvals: "Aprovar ações", leads: "Leads", command: "Assistente", more: "Mais", properties: "Imóveis", visits: "Visitas", market: "Mercado e captação", runs: "Execuções", settings: "Configurações" };
+const TITLES = { links: "Links de captação", home: "Início", approvals: "Aprovar ações", leads: "Clientes", command: "Assistente", more: "Mais", properties: "Imóveis", visits: "Visitas", market: "Mercado e captação", runs: "Execuções", settings: "Configurações" };
 const st = (s) => STATUS[s] || s;
 const canOperate = () => ME && ME.role !== "assistente";
 const applyRole = () => $$(".op-only").forEach((el) => el.classList.toggle("hidden", !canOperate()));
@@ -94,6 +94,7 @@ async function loadToday() {
   $$("#today [data-lead]").forEach((el) => el.addEventListener("click", () => openLead(el.dataset.lead)));
 }
 async function loadHome() {
+  loadOnboarding().catch(() => {});
   loadToday().catch((e) => toast(e.message));
   const [d, b] = await Promise.all([api("/dashboard"), api("/analysis/bottlenecks")]);
   $("#fict").classList.toggle("hidden", !d.has_fictitious_data);
@@ -215,13 +216,14 @@ async function openLead(id) {
 // ---------------------------------------------------------------- imóveis / visitas
 async function loadProps() {
   const rows = await api("/properties");
-  $("#propsList").innerHTML = rows.map((p) => `<div class="item"><div class="head"><b>${esc(p.code)} · ${esc(p.neighborhood)}</b><span class="badge ${p.status === "disponivel" ? "ok" : "warn"}">${esc(p.status)}</span></div>
+  $("#propsList").innerHTML = rows.map((p) => `<div class="item">${p.photos?.length ? `<img class="thumb" src="/api/public/photos/${p.photos[0]}" alt="" loading="lazy">` : ""}<div class="head"><b>${esc(p.code)} · ${esc(p.neighborhood)}</b><span class="badge ${p.status === "disponivel" ? "ok" : "warn"}">${esc(p.status)}</span></div>
     <div class="small">${esc(p.title)}</div><div class="meta"><span>${p.bedrooms} quartos</span><span>${p.parking} vaga(s)</span><span>${p.area_m2} m²</span><span>${esc(p.condition.replace(/_/g, " "))}</span></div>
     <div><b>${brl(p.price)}</b> <span class="small muted">${brl(p.price_per_m2)}/m²</span>${p.price_history.length > 1 ? ' <span class="badge ok">preço reduzido</span>' : ""}</div>
     ${p.published ? '<div class="small" style="color:var(--ok);margin-top:6px">● Publicado na vitrine</div>' : ""}
     <button class="block buyers" data-code="${esc(p.code)}" style="margin-top:10px;width:100%">Ver compradores compatíveis</button>
-    ${canOperate() ? `<button class="block" data-edit="${p.id}" style="margin-top:8px;width:100%">✏️ Editar (preço, status, dados)</button>` : ""}
+    ${canOperate() ? `<button class="block primary" data-divulgar="${p.id}" style="margin-top:8px;width:100%">📣 Divulgar</button><button class="block" data-edit="${p.id}" style="margin-top:8px;width:100%">✏️ Editar (fotos, preço, status, dados)</button>` : ""}
     ${canOperate() && p.status === "disponivel" ? `<div class="actions-row"><button data-notify="${p.id}">💬 Avisar compatíveis</button><button data-pub="${p.id}" data-on="${p.published ? 0 : 1}">${p.published ? "Tirar da vitrine" : "Publicar na vitrine"}</button></div>${p.published ? `<button class="block" data-share="${esc(p.code)}" style="margin-top:8px;width:100%">🔗 Compartilhar anúncio</button>` : ""}` : ""}</div>`).join("") || '<div class="card center muted">Nenhum imóvel cadastrado. Toque em “Novo imóvel”.</div>';
+  $$("[data-divulgar]").forEach((b) => b.addEventListener("click", () => divulgarSheet(rows.find((x) => x.id === b.dataset.divulgar))));
   $$("[data-edit]").forEach((b) => b.addEventListener("click", () => editPropSheet(rows.find((x) => x.id === b.dataset.edit))));
   $$("[data-pub]").forEach((b) => b.addEventListener("click", async () => { try { await api(`/properties/${b.dataset.pub}/publish`, { method: "POST", body: { published: b.dataset.on === "1" } }); toast(b.dataset.on === "1" ? "Publicado na vitrine" : "Removido da vitrine"); loadProps(); } catch (e) { toast(e.message); } }));
   $$("[data-notify]").forEach((b) => b.addEventListener("click", async () => { b.disabled = true; try { const r = await api(`/properties/${b.dataset.notify}/notify-buyers`, { method: "POST" }); toast(r.created ? `${r.created} mensagem(ns) prontas em “Aprovar”.` : "Nenhum comprador novo para avisar (já avisados, sem compatíveis ou com limite de contato)."); refreshPending(); } catch (e) { toast(e.message); } b.disabled = false; }));
@@ -334,6 +336,7 @@ async function start() {
   $("#login").classList.add("hidden"); $("#app").classList.remove("hidden");
   $("#whoami").textContent = `${ME.name} (${ME.email}) · perfil ${ME.role}`;
   applyRole();
+  applyAdv();
   if (!Object.keys(STAGES).length) {
     const sts = await api("/stages"); sts.forEach((s) => (STAGES[s.key] = s.label));
     $("#leadStage").insertAdjacentHTML("beforeend", sts.map((s) => `<option value="${s.key}">${s.label}</option>`).join(""));
@@ -353,6 +356,7 @@ async function start() {
 const NBS = ["Icaraí", "Jardim Icaraí", "Santa Rosa", "São Francisco", "Charitas", "Ingá", "Boa Viagem", "Camboinhas", "Piratininga", "Itaipu", "Itacoatiara", "Pendotiba", "Região Oceânica"];
 const SOURCES = { indicacao: "Indicação", whatsapp: "WhatsApp", instagram: "Instagram", portal_parceiro: "Portal", formulario_site: "Site/formulário", base_propria: "Base própria", importacao_manual: "Outro" };
 async function shareLink(url, title) {
+  try { localStorage.setItem("imob_links_shared", "1"); } catch {}
   if (navigator.share) { try { await navigator.share({ title, url }); return; } catch { /* cancelado */ } }
   try { await navigator.clipboard.writeText(url); toast("Link copiado"); } catch { prompt("Copie o link:", url); }
 }
@@ -509,6 +513,9 @@ async function renderLeadManage(l) {
 function editPropSheet(p) {
   if (!p) return;
   openSheet(`<h1>Editar ${esc(p.code)}</h1>
+  <div class="card"><h3>Fotos</h3><div id="phGrid" class="ph-grid"></div>
+    <label class="btn primary block">📷 Adicionar fotos<input type="file" id="phInput" accept="image/*" multiple hidden></label>
+    <p class="small muted">A primeira foto é a capa do anúncio. As fotos são reduzidas no celular antes de enviar (rápido e leve).</p></div>
   <div class="card"><h3>Preço</h3><form id="prForm" class="stack"><input name="new_price" type="number" min="1" step="1000" value="${p.price}" inputmode="numeric" required><input name="reason" placeholder="Motivo (ex.: proprietário aceitou reduzir)"><button class="primary">Alterar preço</button></form><p class="small muted">Fica no histórico. Se baixar, o agente avisa os clientes interessados (com sua aprovação).</p></div>
   <div class="card"><h3>Status</h3><form id="psForm" class="stack"><select name="status">${["disponivel", "reservado", "vendido", "suspenso"].map((s) => `<option ${s === p.status ? "selected" : ""}>${s}</option>`).join("")}</select><button>Salvar status</button></form>
     <button id="avBtn" style="margin-top:8px;width:100%">✔ Confirmar que continua disponível</button><p class="small muted">Disponibilidade confirmada em: ${dt(p.availability_confirmed_at)}</p></div>
@@ -521,6 +528,7 @@ function editPropSheet(p) {
     <textarea name="description" placeholder="Descrição do anúncio">${esc(p.description || "")}</textarea>
     <button class="primary">Salvar dados</button></form></div>`);
   const back = () => { history.back(); setTimeout(loadProps, 80); };
+  renderPhotos(p);
   $("#prForm").addEventListener("submit", async (e) => { e.preventDefault(); try { const r = await api(`/properties/${p.id}/price-change`, { method: "POST", body: { new_price: Number(e.target.new_price.value), reason: e.target.reason.value } }); toast(r.action?.status === "executed" ? "Preço alterado" : `Pedido de alteração: ${st(r.action?.status)}`); back(); } catch (err) { toast(err.message); } });
   $("#psForm").addEventListener("submit", async (e) => { e.preventDefault(); try { await api(`/properties/${p.id}`, { method: "PATCH", body: { status: e.target.status.value } }); toast("Status salvo"); back(); } catch (err) { toast(err.message); } });
   $("#avBtn").addEventListener("click", async () => { try { await api(`/properties/${p.id}/confirm-availability`, { method: "POST" }); toast("Disponibilidade confirmada"); back(); } catch (err) { toast(err.message); } });
@@ -548,3 +556,115 @@ function renderMarketForm() {
     try { const r = await api("/market/import", { method: "POST", body: { rows: [row] } }); if (r.errors.length) throw new Error(r.errors[0].error); toast("Dado de mercado salvo"); f.reset(); loadMarket(); } catch (err) { toast(err.message); }
   });
 }
+
+
+// ---------------------------------------------------------------- modo simples / avançado
+function advOn() { try { return localStorage.getItem("imob_adv") === "1"; } catch { return false; } }
+function applyAdv() {
+  const adv = advOn();
+  document.body.classList.toggle("simple", !adv);
+  const t = $("#advToggle"); if (t) t.checked = adv;
+  const n = $("#numbers"); if (n) n.open = adv;
+}
+$("#advToggle")?.addEventListener("change", (e) => { try { localStorage.setItem("imob_adv", e.target.checked ? "1" : "0"); } catch {} applyAdv(); });
+
+// ---------------------------------------------------------------- primeiros passos
+async function loadOnboarding() {
+  if (!canOperate()) { $("#onboard").innerHTML = ""; return; }
+  const { steps } = await api("/onboarding");
+  let shared = false; try { shared = localStorage.getItem("imob_links_shared") === "1"; } catch {}
+  steps.forEach((s) => { if (s.done === null) s.done = shared; });
+  const done = steps.filter((s) => s.done).length;
+  if (done === steps.length) { $("#onboard").innerHTML = ""; return; }
+  $("#onboard").innerHTML = `<div class="card onboard"><h3>🚀 Primeiros passos <span class="small muted">${done}/${steps.length}</span></h3>
+    <div class="progress"><i style="width:${(100 * done) / steps.length}%"></i></div>
+    ${steps.map((s) => `<button class="step ${s.done ? "done" : ""}" data-go="${s.go}"><span>${s.done ? "✅" : "⬜"}</span> ${esc(s.label)}</button>`).join("")}</div>`;
+}
+
+// ---------------------------------------------------------------- fotos
+async function compressImage(file) {
+  let bmp;
+  try { bmp = await createImageBitmap(file, { imageOrientation: "from-image" }); }
+  catch { bmp = await new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = URL.createObjectURL(file); }); }
+  const max = 1600, scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas"); c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  let q = 0.82, url = c.toDataURL("image/jpeg", q);
+  while (url.length * 0.75 > 650000 && q > 0.45) { q -= 0.08; url = c.toDataURL("image/jpeg", q); }
+  return url;
+}
+function renderPhotos(p) {
+  const grid = $("#phGrid"); if (!grid) return;
+  grid.innerHTML = (p.photos || []).map((id, i) => `<div class="ph"><img src="/api/public/photos/${id}" alt="">${i === 0 ? '<span class="cover">capa</span>' : `<button data-cover="${id}">Tornar capa</button>`}<button data-del="${id}" class="del" aria-label="Remover">✕</button></div>`).join("") || '<p class="small muted">Nenhuma foto ainda.</p>';
+  $$("[data-cover]", grid).forEach((b) => b.addEventListener("click", async () => { try { Object.assign(p, await api(`/properties/${p.id}/photos/${b.dataset.cover}/cover`, { method: "POST" })); renderPhotos(p); } catch (e) { toast(e.message); } }));
+  $$("[data-del]", grid).forEach((b) => b.addEventListener("click", async () => { if (!confirm("Remover esta foto?")) return; try { Object.assign(p, await api(`/properties/${p.id}/photos/${b.dataset.del}`, { method: "DELETE" })); renderPhotos(p); } catch (e) { toast(e.message); } }));
+  const input = $("#phInput");
+  if (input && !input._b) {
+    input._b = 1;
+    input.addEventListener("change", async () => {
+      const files = [...input.files]; input.value = "";
+      for (const [i, f] of files.entries()) {
+        toast(`Enviando foto ${i + 1} de ${files.length}…`);
+        try { Object.assign(p, await api(`/properties/${p.id}/photos`, { method: "POST", body: { data_url: await compressImage(f) } })); renderPhotos(p); }
+        catch (e) { toast(e.message); break; }
+      }
+      toast("Fotos salvas");
+    });
+  }
+}
+
+// ---------------------------------------------------------------- divulgar
+let BRAND = null;
+async function brand() { if (!BRAND) BRAND = await fetch("/api/public/info").then((r) => r.json()).catch(() => ({ brokerage: "" })); return BRAND; }
+function captionFor(p, b, link, social) {
+  const feats = (p.features || []).slice(0, 5).join(", ");
+  const desc = (p.description || "").trim();
+  const short = desc.length > 160 ? desc.slice(0, 157) + "…" : desc;
+  const sign = [b.brokerage, b.creci ? "CRECI " + b.creci : ""].filter(Boolean).join(" · ");
+  if (social) return [`🏡 ${p.title}`, `📍 ${p.neighborhood}, Niterói`,
+    `🛏 ${p.bedrooms} quarto(s)${p.suites ? ` (${p.suites} suíte${p.suites > 1 ? "s" : ""})` : ""} · 🚗 ${p.parking} vaga(s) · 📐 ${p.area_m2} m²`,
+    `💰 ${brl(p.price)}${p.condo_fee ? ` · cond. ${brl(p.condo_fee)}` : ""}`, feats ? `✨ ${feats}` : "", short,
+    `👉 Fotos, detalhes e visita: ${link}`, sign].filter(Boolean).join("\n");
+  return [`Olá! Tenho um imóvel que pode te interessar:`, `${p.title}, em ${p.neighborhood}: ${p.bedrooms} quarto(s), ${p.parking} vaga(s), ${p.area_m2} m², por ${brl(p.price)}.`,
+    feats ? `Destaques: ${feats}.` : "", `Veja fotos e detalhes: ${link}`, `Quer agendar uma visita?`].filter(Boolean).join("\n");
+}
+async function divulgarSheet(p) {
+  if (!p) return;
+  const b = await brand();
+  const linkIg = `${location.origin}/imoveis?c=${encodeURIComponent(p.code)}&origem=instagram`;
+  const linkSt = `${location.origin}/imoveis?c=${encodeURIComponent(p.code)}&origem=status`;
+  const linkWa = `${location.origin}/imoveis?c=${encodeURIComponent(p.code)}&origem=whatsapp`;
+  openSheet(`<h1>Divulgar ${esc(p.code)}</h1>
+    ${p.published ? "" : `<div class="note">Este imóvel ainda não está na vitrine, então o link não abre para o público. <button class="primary" id="pubNow" style="margin-top:8px;width:100%">Publicar agora</button></div>`}
+    ${p.photos?.length ? "" : `<div class="note">Sem foto, o anúncio chama muito menos atenção. Adicione em ✏️ Editar.</div>`}
+    ${p.photos?.length ? `<img class="hero" src="/api/public/photos/${p.photos[0]}" alt="">` : ""}
+    <div class="card"><h3>📸 Instagram (feed/stories)</h3><textarea id="capIg">${esc(captionFor(p, b, linkIg, true))}</textarea>
+      <div class="actions-row"><button data-copy="capIg">Copiar texto</button><button class="primary" data-share="capIg">Compartilhar${p.photos?.length ? " com foto" : ""}</button></div></div>
+    <div class="card"><h3>🟢 Status do WhatsApp</h3><textarea id="capSt">${esc(captionFor(p, b, linkSt, true))}</textarea>
+      <div class="actions-row"><button data-copy="capSt">Copiar texto</button><button class="primary" data-share="capSt">Compartilhar${p.photos?.length ? " com foto" : ""}</button></div></div>
+    <div class="card"><h3>💬 Mensagem para um cliente</h3><textarea id="capWa">${esc(captionFor(p, b, linkWa, false))}</textarea>
+      <div class="actions-row"><button data-copy="capWa">Copiar texto</button><button class="primary" data-go-buyers="1">Avisar compatíveis</button></div>
+      <p class="small muted">“Avisar compatíveis” prepara uma mensagem para cada cliente da sua base que combina com este imóvel (você aprova em Aprovar).</p></div>`);
+  $("#pubNow")?.addEventListener("click", async () => { try { await api(`/properties/${p.id}/publish`, { method: "POST", body: { published: true } }); p.published = true; toast("Publicado na vitrine"); divulgarSheetReopen(p); } catch (e) { toast(e.message); } });
+  $$("[data-copy]").forEach((x) => x.addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#" + x.dataset.copy).value); toast("Texto copiado"); } catch { toast("Selecione o texto e copie"); } }));
+  $$("[data-share]").forEach((x) => x.addEventListener("click", async () => {
+    const text = $("#" + x.dataset.share).value;
+    try { localStorage.setItem("imob_links_shared", "1"); } catch {}
+    try {
+      if (p.photos?.length && navigator.canShare) {
+        const blob = await fetch(`/api/public/photos/${p.photos[0]}`).then((r) => r.blob());
+        const file = new File([blob], `${p.code}.jpg`, { type: blob.type || "image/jpeg" });
+        if (navigator.canShare({ files: [file] })) {
+          try { await navigator.clipboard.writeText(text); } catch {}
+          await navigator.share({ files: [file], text });
+          toast("O texto também foi copiado: cole na legenda se o app não preencher.");
+          return;
+        }
+      }
+      if (navigator.share) { await navigator.share({ text }); return; }
+      await navigator.clipboard.writeText(text); toast("Texto copiado: cole no Instagram ou WhatsApp");
+    } catch (e) { if (e.name !== "AbortError") toast("Não foi possível compartilhar; use Copiar texto."); }
+  }));
+  $("[data-go-buyers]").addEventListener("click", async () => { try { const r = await api(`/properties/${p.id}/notify-buyers`, { method: "POST" }); toast(r.created ? `${r.created} mensagem(ns) prontas em “Aprovar”.` : "Nenhum cliente novo para avisar agora."); refreshPending(); } catch (e) { toast(e.message); } });
+}
+function divulgarSheetReopen(p) { history.back(); setTimeout(() => divulgarSheet(p), 80); }

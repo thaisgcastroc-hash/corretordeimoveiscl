@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **132 passed** (≈8 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **123 passed** (≈18 s; rodada antes dos 9 testes de CRM) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **138 passed** (≈9 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **138 passed** (≈20 s) |
 
 | Arquivo | Testes |
 |---|---|
@@ -19,6 +19,7 @@
 | `tests/test_auth.py` | 12 |
 | `tests/test_opportunities.py` | 16 |
 | `tests/test_crm.py` | 9 |
+| `tests/test_photos.py` | 6 |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -48,6 +49,21 @@ Verificação manual: Chromium emulando iPhone 13. Fluxo vitrine → detalhe →
 - assistente não edita.
 
 Verificação manual no iPhone emulado: seções de gestão do lead, registro de venda (VGV atualizado no painel), análise de negociação e edição de imóvel, sem erros de console.
+
+## Fotos, Divulgar e modo simples (sessão 3)
+`tests/test_photos.py`:
+- envio, capa e remoção de foto;
+- recusa de não imagem, SVG, base64 inválido e arquivo grande;
+- limite de fotos por imóvel;
+- foto de imóvel não publicado só com login, foto publicada pública com cache;
+- fotos apagadas junto com o imóvel;
+- primeiros passos.
+
+Verificação manual no iPhone emulado, sem erros de console:
+- envio real de 2 fotos JPEG de 3000×2000 (124 KB) comprimidas no navegador para cerca de 18 KB;
+- legenda do "Divulgar" gerada;
+- vitrine anônima com capa e galeria;
+- modo simples e primeiros passos.
 
 ## Cobertura dos requisitos (seção 20)
 

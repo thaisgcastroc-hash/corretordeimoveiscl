@@ -3,6 +3,8 @@
 O app junta clientes de vários canais, diz quem está mais perto de comprar, cruza clientes com imóveis e deixa as mensagens prontas. **Você só confere e envia pelo seu WhatsApp, com um toque.**
 
 ## Primeiro dia (uns 30 minutos)
+O app mostra no Início uma lista **🚀 Primeiros passos** com o que falta. Ela some quando tudo estiver feito.
+
 1. **Limpe os dados de demonstração:** Mais → Configurações → "Apagar dados fictícios".
 2. **Cadastre seus imóveis:** Mais → Imóveis → "＋ Novo imóvel". Ao salvar, o app procura compradores compatíveis na sua base.
 3. **Publique os imóveis na vitrine:** em cada imóvel, toque em "Publicar na vitrine". Só os publicados aparecem para o público.
@@ -36,6 +38,8 @@ O app junta clientes de vários canais, diz quem está mais perto de comprar, cr
 - **Dados de contato** e **Excluir dados** (quando o cliente pedir, pela LGPD).
 
 ## Nos imóveis
+- **Fotos:** em ✏️ Editar → "📷 Adicionar fotos". Pode tirar na hora ou escolher da galeria; o app reduz o tamanho sozinho. A primeira é a capa. Anúncio com foto atrai muito mais.
+- **📣 Divulgar:** gera o texto pronto para Instagram, status do WhatsApp e mensagem para cliente, já com o link do anúncio. No celular, "Compartilhar com foto" abre o Instagram/WhatsApp com a foto de capa (o texto vai copiado para colar na legenda).
 - **Editar:** alterar preço (fica no histórico e, se baixar, o agente avisa os interessados), status (vendido/reservado tira da vitrine), confirmar disponibilidade e dados do anúncio.
 
 ## O que o agente faz sozinho
@@ -43,6 +47,9 @@ O app junta clientes de vários canais, diz quem está mais perto de comprar, cr
 - Cruza clientes com imóveis.
 - Lembra de quem precisa de acompanhamento: sem resposta, queda de preço, pós-visita, proposta parada, reativação de clientes antigos.
 - **Nunca envia nada sem você.** Respeita quem pediu para não receber mensagens e os limites de frequência.
+
+## Modo simples
+Por padrão o app mostra só o essencial: Início, Aprovar, Clientes e Imóveis. Os números completos ficam em "📊 Números do negócio" no Início. Funções técnicas (modo do agente, execuções, mercado) aparecem em Mais → "Mostrar funções avançadas".
 
 ## Dúvidas comuns
 - **O app demorou ~1 min para abrir:** no plano gratuito ele "dorme" quando ninguém usa. Depois de aberto, fica rápido.
