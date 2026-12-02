@@ -593,9 +593,13 @@ def webhook_listing(body: ListingIn, session: Session = DB, actor=Depends(requir
 def cron_cycle(session: Session = DB, actor=Depends(require_cron_secret)):
     """Chamado por um agendador externo (ex.: GitHub Actions) em hospedagens gratuitas que dormem.
     Processa a fila e roda um ciclo completo do agente. Respeita o modo e a interrupção emergencial."""
+    c2s_stats = None
+    if settings.c2s_token and not state.kill_switch_active(session):
+        with session.begin_nested():
+            c2s_stats = hunter.sync_c2s(session)  # leads novos da imobiliária antes do ciclo
     q = queue.process_due(session, {k: v for k, v in orchestrator.task_handlers().items() if k != "agent_cycle"})
     run = orchestrator.run_cycle(session, trigger="agendador_externo")
-    return {"run_id": run.id, "status": run.status, "queue": q,
+    return {"c2s": c2s_stats, "run_id": run.id, "status": run.status, "queue": q,
             "created": (run.summary or {}).get("acoes_criadas", 0),
             "pending_approval": (run.summary or {}).get("pendentes_aprovacao", 0)}
 
@@ -1296,3 +1300,19 @@ def onboarding(session: Session = DB):
         {"key": "links", "label": "Divulgar os links de captação", "go": "links", "done": None},  # marcado no aparelho
     ]
     return {"steps": steps}
+
+
+
+# ------------------------------------------------------------------ CRM C2S (leads da imobiliária)
+@api.get("/integrations/c2s")
+def c2s_status(session: Session = DB):
+    st = state.get(session, "c2s_sync")
+    return {"configured": bool(settings.c2s_token), "seller_filter": settings.c2s_seller_email or None,
+            "last_run": st.get("last_run"), "last_updated": st.get("last_updated"), "last_result": st.get("last_result")}
+
+
+@api.post("/integrations/c2s/sync")
+def c2s_sync_now(session: Session = DB, actor=Depends(operator)):
+    if not settings.c2s_token:
+        raise HTTPException(400, "C2S não configurado: adicione C2S_TOKEN no Render (Environment)")
+    return hunter.sync_c2s(session)

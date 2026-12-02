@@ -10,6 +10,7 @@ Sistema **semiautônomo** de operação comercial para uma corretora de imóveis
 - **Captação de compradores:** formulário público `/f` com origem rastreada (`?origem=instagram|status|anuncio|indicacao`) e consentimento LGPD. O lead chega qualificado pelo agente, com resposta pronta.
 - **Vitrine `/imoveis`:** catálogo dos imóveis que a corretora publicar. "Tenho interesse" vira lead ligado ao imóvel.
 - **Captação de imóveis `/vender`:** proprietário pede avaliação e vira oportunidade de captação, com o número de compradores compatíveis na base.
+- **Leads da imobiliária (CRM C2S):** leitura automática pela API oficial do C2S a cada ciclo, sem duplicar, com filtro opcional por corretor (`C2S_TOKEN`, `C2S_SELLER_EMAIL`).
 - **Base antiga:** importação de planilha CSV, sem disparar mensagens.
 - **Imóvel novo → compradores:** busca reversa e "Avisar compatíveis".
 - **Lista "Hoje":** o que fazer agora para gerar negócio.

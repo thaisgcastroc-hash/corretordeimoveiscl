@@ -15,6 +15,7 @@ DEFAULTS: dict = {
     "contact_window": {"weekdays": [0, 1, 2, 3, 4, 5], "start_hour": 9, "end_hour": 20},
     "frequency": {"max_outbound_per_7d": 3, "min_hours_between": 24, "max_unanswered_followups": 3},
     "limits": {"max_actions_per_cycle": 40, "max_executions_per_cycle": 20},
+    "c2s_sync": {"last_updated": None, "last_run": None, "last_result": None},
 }
 
 

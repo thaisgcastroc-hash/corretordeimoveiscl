@@ -68,3 +68,9 @@
 - Modo simples (padrão) e "Primeiros passos" no Início; "Leads" virou "Clientes".
 - WhatsApp: no computador abre direto o WhatsApp Web (PR anterior).
 - 138 testes (SQLite e PostgreSQL).
+
+## 02/12/2026: sessão 4 (CRM C2S)
+- Documentação oficial do C2S lida (docs-api-leads.c2sapp.com): GET /leads paginado com updated_gte; webhook único por token.
+- Leitura periódica (não webhook) para não apagar a integração da imobiliária; roda no ciclo do despertador e por botão.
+- Instagram/WhatsApp automáticos: só pelas APIs oficiais (comentário → direct, resposta a quem chama). Robôs não oficiais e mensagens frias recusados (banimento + LGPD).
+- 145 testes.

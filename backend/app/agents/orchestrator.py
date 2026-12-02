@@ -48,7 +48,11 @@ def task_handlers() -> dict:
                     objective="Sincronizar lead com CRM", idem=("crm", lead.stage, lead.score))
         return {"action_id": a.id if a else None}
 
-    return {"agent_cycle": _cycle, "rescore_all": _rescore, "scan_properties": _scan, "followups": _followups,
+    def _c2s(session, payload):
+        from .hunter import sync_c2s
+        return sync_c2s(session)
+
+    return {"c2s_sync": _c2s, "agent_cycle": _cycle, "rescore_all": _rescore, "scan_properties": _scan, "followups": _followups,
             "crm_sync": _crm_sync}
 
 

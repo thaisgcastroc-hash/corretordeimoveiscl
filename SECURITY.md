@@ -52,6 +52,11 @@ Não usamos automação não oficial do WhatsApp Web (robôs que leem ou enviam 
 
 Sem a API da Meta, quem envia é a corretora (link `wa.me` com o texto pronto). Por isso, nesse modo **nenhuma mensagem é marcada como enviada automaticamente**, mesmo nos modos 3 e 4. O registro acontece quando ela toca em enviar; o opt-out continua bloqueando a sugestão de novas mensagens.
 
+## CRM C2S
+- O app só **lê** leads do C2S (`GET /leads`); não altera nada lá. Não cadastra webhook no C2S, porque o C2S aceita um único webhook por token e isso apagaria o da imobiliária.
+- O token fica só no ambiente do servidor (`C2S_TOKEN`). Ele vem de conta master, então dá acesso aos leads da imobiliária; use `C2S_SELLER_EMAIL` para trazer só os leads da corretora.
+- Os leads do C2S chegam com consentimento registrado como "cliente solicitou contato à imobiliária (origem: portal/site…)". O texto vindo do C2S passa pela mesma detecção de prompt injection.
+
 ## LGPD
 
 | Requisito | Implementação |
