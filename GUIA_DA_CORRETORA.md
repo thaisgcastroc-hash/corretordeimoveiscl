@@ -48,6 +48,9 @@ O app mostra no Início uma lista **🚀 Primeiros passos** com o que falta. Ela
 - Lembra de quem precisa de acompanhamento: sem resposta, queda de preço, pós-visita, proposta parada, reativação de clientes antigos.
 - **Nunca envia nada sem você.** Respeita quem pediu para não receber mensagens e os limites de frequência.
 
+## Leads da imobiliária (C2S)
+Com o token configurado (Mais → Configurações → "Leads da imobiliária"), os leads que a imobiliária distribui no C2S entram sozinhos no app. Os novos chegam com a primeira resposta pronta em "Aprovar". Dá para buscar na hora com "🔄 Buscar leads agora".
+
 ## Modo simples
 Por padrão o app mostra só o essencial: Início, Aprovar, Clientes e Imóveis. Os números completos ficam em "📊 Números do negócio" no Início. Funções técnicas (modo do agente, execuções, mercado) aparecem em Mais → "Mostrar funções avançadas".
 

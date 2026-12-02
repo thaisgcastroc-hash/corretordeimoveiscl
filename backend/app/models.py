@@ -59,6 +59,7 @@ class Lead(Base):
     opted_out: Mapped[bool] = mapped_column(Boolean, default=False)
     opted_out_at: Mapped[datetime | None] = mapped_column(DateTime)
     lost_reason: Mapped[str | None] = mapped_column(String(200))
+    external_ref: Mapped[str | None] = mapped_column(String(120), index=True)  # ex.: "c2s:<id>"
     deal_value: Mapped[float | None] = mapped_column(Float)
     commission_pct: Mapped[float | None] = mapped_column(Float)
     acquisition_cost: Mapped[float | None] = mapped_column(Float)

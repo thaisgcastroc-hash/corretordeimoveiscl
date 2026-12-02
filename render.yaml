@@ -32,5 +32,9 @@ services:
         value: "true"         # base FICTÍCIA para demonstração; apague pelo app antes de operar
       - key: AGENT_LOOP_ENABLED
         value: "false"        # no plano free quem dispara o ciclo é o GitHub Actions
+      - key: C2S_TOKEN
+        sync: false           # opcional: token da API do C2S da imobiliária
+      - key: C2S_SELLER_EMAIL
+        sync: false           # opcional: só leads distribuídos para este e-mail no C2S
       - key: ANTHROPIC_API_KEY
         sync: false           # opcional (pago por uso); vazio = modelos de texto prontos, custo zero

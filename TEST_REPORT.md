@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **138 passed** (≈9 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **138 passed** (≈20 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **145 passed** (≈9 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **145 passed** (≈20 s) |
 
 | Arquivo | Testes |
 |---|---|
@@ -20,6 +20,7 @@
 | `tests/test_opportunities.py` | 16 |
 | `tests/test_crm.py` | 9 |
 | `tests/test_photos.py` | 6 |
+| `tests/test_c2s.py` | 7 |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -64,6 +65,19 @@ Verificação manual no iPhone emulado, sem erros de console:
 - legenda do "Divulgar" gerada;
 - vitrine anônima com capa e galeria;
 - modo simples e primeiros passos.
+
+## CRM C2S (sessão 4)
+`tests/test_c2s.py` simula a API oficial com respostas no formato documentado em docs-api-leads.c2sapp.com.
+- **Cobre:**
+  - mapeamento de contato, origem, imóvel de interesse e corretor;
+  - leitura paginada com os parâmetros certos e header Bearer;
+  - lead recente com resposta pronta e lead antigo só cadastrado;
+  - nenhuma duplicação na segunda leitura;
+  - vínculo com cliente já existente pelo telefone;
+  - filtro por corretor;
+  - token recusado reportado sem quebrar;
+  - mensagem maliciosa vinda do C2S retida.
+- **Não testado:** chamada real à API do C2S, porque não há token.
 
 ## Cobertura dos requisitos (seção 20)
 

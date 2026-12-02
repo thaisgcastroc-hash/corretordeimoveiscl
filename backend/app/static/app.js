@@ -299,6 +299,7 @@ async function loadRuns() {
 // ---------------------------------------------------------------- configurações
 async function loadSettings() {
   const h = await loadStatus();
+  loadC2S().catch(() => {});
   const isAdmin = ME?.role === "admin";
   $$(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdmin));
   $("#modes").innerHTML = `<div class="modes">${Object.entries(MODES).map(([k, [n, d]]) => `<label><input type="radio" name="mode" value="${k}" ${+k === h.mode ? "checked" : ""} ${isAdmin ? "" : "disabled"}><span><b>${k}. ${n}</b><br><span class="small muted">${d}</span></span></label>`).join("")}</div><p class="small muted">Sempre pedem aprovação: prospecção, campanhas, preços, descontos, propostas, contratos e exclusão de dados.${isAdmin ? "" : " Somente o administrador altera o modo."}</p>`;
@@ -668,3 +669,25 @@ async function divulgarSheet(p) {
   $("[data-go-buyers]").addEventListener("click", async () => { try { const r = await api(`/properties/${p.id}/notify-buyers`, { method: "POST" }); toast(r.created ? `${r.created} mensagem(ns) prontas em “Aprovar”.` : "Nenhum cliente novo para avisar agora."); refreshPending(); } catch (e) { toast(e.message); } });
 }
 function divulgarSheetReopen(p) { history.back(); setTimeout(() => divulgarSheet(p), 80); }
+
+
+// ---------------------------------------------------------------- CRM C2S
+async function loadC2S() {
+  const c = await api("/integrations/c2s");
+  const r = c.last_result || {};
+  $("#c2sBox").innerHTML = !c.configured
+    ? `<p class="small">Ainda não conectado. Para receber automaticamente os leads que a imobiliária distribui no C2S:</p>
+       <ol class="small"><li>Peça à imobiliária um <b>token da API do C2S</b> (gerado numa conta master do C2S).</li>
+       <li>No Render → serviço → <b>Environment</b>, adicione <code>C2S_TOKEN</code> com esse token.</li>
+       <li>Opcional: <code>C2S_SELLER_EMAIL</code> com o seu e-mail no C2S, para trazer só os leads distribuídos para você.</li></ol>
+       <p class="small muted">O app só <b>lê</b> os leads; não altera nada no C2S nem mexe nas integrações da imobiliária.</p>`
+    : `<p class="small">✅ Conectado${c.seller_filter ? ` · só leads de <b>${esc(c.seller_filter)}</b>` : " · todos os leads do token"}.</p>
+       <p class="small muted">Última leitura: ${c.last_run ? dt(c.last_run) : "ainda não"}${r.read != null ? ` · ${r.created || 0} novo(s), ${r.linked || 0} já existente(s)` : ""}${r.error ? `<br><span class="err">${esc(r.error)}</span>` : ""}</p>
+       <p class="small muted">Lê sozinho a cada ciclo do agente. Leads novos (até 48h) chegam com a resposta pronta em “Aprovar”; os antigos entram só como cadastro.</p>
+       ${canOperate() ? '<button class="primary block" id="c2sSync" style="width:100%">🔄 Buscar leads agora</button>' : ""}`;
+  $("#c2sSync")?.addEventListener("click", async (e) => {
+    e.target.disabled = true; e.target.textContent = "Buscando…";
+    try { const s = await api("/integrations/c2s/sync", { method: "POST" }); toast(s.error ? s.error : `${s.read} lido(s): ${s.created} novo(s), ${s.linked} já existiam.`); refreshPending(); loadC2S(); }
+    catch (err) { toast(err.message); e.target.disabled = false; }
+  });
+}

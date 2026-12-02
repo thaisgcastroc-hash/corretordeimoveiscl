@@ -172,6 +172,100 @@ def ingest_listing(session: Session, listing: dict, run_id: str | None = None) -
     return res
 
 
+def ingest_c2s(session: Session, item: dict, *, now=None, fresh_hours: int = 48) -> dict:
+    """Lead entregue pela imobiliária via CRM C2S. O cliente pediu contato à imobiliária (portal, site,
+    anúncio), por isso o consentimento é registrado com essa origem. Leads recentes passam pelo SDR
+    (resposta pronta para aprovar); os antigos só são cadastrados, sem gerar mensagem."""
+    from ..integrations import c2s
+    from ..models import Interaction
+    data = c2s.to_lead_data(item)
+    if data is None:
+        return {"accepted": False, "reason": "sem contato"}
+    now = now or utcnow()
+    ref = f"c2s:{data['external_id']}"
+    lead = session.scalar(select(Lead).where(Lead.external_ref == ref)) if data["external_id"] else None
+    if lead is None:
+        lead = find_duplicate(session, normalize_phone(data["phone"]), normalize_email(data["email"]))
+    origin = ("C2S" + (f" — {data['origin']}" if data["origin"] else ""))[:60]
+    if lead is not None:  # já existe: só vincula e registra novidade, sem duplicar
+        if not lead.external_ref:
+            lead.external_ref = ref
+        return {"accepted": True, "duplicate": True, "lead_id": lead.id}
+    created = c2s.parse_dt(data["created_at"]) or now
+    fresh = created >= now - timedelta(hours=fresh_hours)
+    res = ingest_lead(session, {"name": data["name"], "phone": data["phone"], "email": data["email"], "source": "crm",
+                                "consent": True,
+                                "consent_text": f"Lead recebido da imobiliária via CRM C2S ({origin}); cliente solicitou contato",
+                                "message": data["message"] if fresh else None,
+                                "note": (f"Importado do C2S ({origin}). Corretor no C2S: {data['seller_name'] or '-'}. "
+                                         + (f"Mensagem/interesse: {data['message']}" if data["message"] and not fresh else "")).strip(),
+                                "skip_welcome": not fresh})
+    if res.get("accepted") and not res.get("duplicate"):
+        lead = session.get(Lead, res["lead_id"])
+        lead.external_ref = ref
+        lead.source = "crm:c2s"
+        if not fresh and data["message"]:
+            # cliente antigo: guarda as preferências do texto sem disparar resposta
+            from ..services import qualification
+            lead.preferences = qualification.merge_preferences(lead.preferences, qualification.extract(data["message"]))
+        lead.created_at = min(lead.created_at, created)
+    res["fresh"] = fresh
+    return res
+
+
+def sync_c2s(session: Session, client=None, max_pages: int = 6) -> dict:
+    """Lê do C2S os leads atualizados desde a última sincronização (paginado, sem duplicar)."""
+    from ..core import state
+    from ..integrations import c2s
+    client = client or c2s.get_client()
+    if client is None:
+        return {"configured": False}
+    now = utcnow()
+    st = state.get(session, "c2s_sync") if "c2s_sync" in state.DEFAULTS else {}
+    since = c2s.parse_dt(st.get("last_updated") or "") or c2s.initial_since(now)
+    stats = {"configured": True, "read": 0, "created": 0, "fresh": 0, "linked": 0, "skipped_other_seller": 0,
+             "skipped_no_contact": 0, "since": since.isoformat(timespec="seconds")}
+    newest = since
+    try:
+        for page in range(1, max_pages + 1):
+            body = client.list_leads(since, page)
+            items = body.get("data") or []
+            for item in items:
+                stats["read"] += 1
+                data = c2s.to_lead_data(item)
+                upd = c2s.parse_dt((item.get("attributes") or {}).get("updated_at") or "")
+                if upd and upd > newest:
+                    newest = upd
+                if data is None:
+                    stats["skipped_no_contact"] += 1
+                    continue
+                if settings_seller() and data["seller_email"] and data["seller_email"] != settings_seller():
+                    stats["skipped_other_seller"] += 1
+                    continue
+                with session.begin_nested():
+                    r = ingest_c2s(session, item, now=now)
+                if r.get("accepted") and r.get("duplicate"):
+                    stats["linked"] += 1
+                elif r.get("accepted"):
+                    stats["created"] += 1
+                    stats["fresh"] += 1 if r.get("fresh") else 0
+            pag = body.get("pagination") or {}
+            if not items or page >= int(pag.get("total_pages") or 1):
+                break
+    except c2s.C2SError as e:
+        stats["error"] = str(e)
+    state.put(session, "c2s_sync", {"last_updated": newest.isoformat(timespec="seconds"),
+                                    "last_run": now.isoformat(timespec="seconds"),
+                                    "last_result": {k: v for k, v in stats.items() if k != "since"}})
+    audit(session, AGENT, "c2s_sync", **{k: v for k, v in stats.items() if isinstance(v, int)})
+    return stats
+
+
+def settings_seller() -> str:
+    from ..config import settings
+    return settings.c2s_seller_email
+
+
 def ingest_seller(session: Session, data: dict) -> dict:
     """Proprietário que quer vender (página pública "Quer vender seu imóvel?"): vira lead vendedor +
     oportunidade de captação pontuada (quantos compradores da base procuram esse perfil)."""

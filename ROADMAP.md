@@ -49,6 +49,11 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 - ⏳ Notificação no celular quando chegar lead novo
 - ⏳ Leitura automática das respostas do WhatsApp (exige a API oficial da Meta)
 
+## Integrações de captação
+- ✅ CRM C2S da imobiliária (leitura periódica dos leads; falta só o token)
+- ⏳ Instagram oficial: "comente QUERO" → direct automático, resposta a directs, Lead Ads (exige app Meta + análise)
+- ⏳ WhatsApp Cloud API oficial: resposta automática a quem chama (exige verificação da empresa; mensagens iniciadas pela empresa são cobradas)
+
 ## Fase 5: Otimização ⏳
 - ⏳ Testes A/B de abordagens (template × variações) com métrica de resposta e de visita
 - ⏳ Calibração dos pesos de score e matching com dados reais de conversão

@@ -56,6 +56,13 @@ class Settings:
     whatsapp_verify_token: str = field(default_factory=lambda: os.getenv("WHATSAPP_VERIFY_TOKEN", ""))
     whatsapp_app_secret: str = field(default_factory=lambda: os.getenv("WHATSAPP_APP_SECRET", ""))
 
+    # CRM C2S (Contact2Sale) da imobiliária — token gerado numa conta master do C2S
+    c2s_token: str = field(default_factory=lambda: os.getenv("C2S_TOKEN", ""))
+    c2s_base_url: str = field(default_factory=lambda: os.getenv("C2S_BASE_URL", "https://api.contact2sale.com/integration"))
+    # Se preenchido, importa só os leads distribuídos para este corretor (e-mail do vendedor no C2S)
+    c2s_seller_email: str = field(default_factory=lambda: os.getenv("C2S_SELLER_EMAIL", "").strip().lower())
+    c2s_initial_days: int = field(default_factory=lambda: int(os.getenv("C2S_INITIAL_DAYS", "7")))
+
     # Kommo CRM
     kommo_base_url: str = field(default_factory=lambda: os.getenv("KOMMO_BASE_URL", ""))
     kommo_token: str = field(default_factory=lambda: os.getenv("KOMMO_TOKEN", ""))
