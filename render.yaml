@@ -29,7 +29,7 @@ services:
       - key: BROKERAGE_NAME
         sync: false
       - key: SEED_ON_START
-        value: "true"         # base FICTÍCIA para demonstração; apague pelo app antes de operar
+        value: "false"        # "true" só para demonstração com dados FICTÍCIOS
       - key: AGENT_LOOP_ENABLED
         value: "false"        # no plano free quem dispara o ciclo é o GitHub Actions
       - key: C2S_TOKEN
