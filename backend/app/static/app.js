@@ -641,7 +641,7 @@ async function divulgarSheet(p) {
   openSheet(`<h1>Divulgar ${esc(p.code)}</h1>
     ${p.published ? "" : `<div class="note">Este imóvel ainda não está na vitrine, então o link não abre para o público. <button class="primary" id="pubNow" style="margin-top:8px;width:100%">Publicar agora</button></div>`}
     ${p.photos?.length ? "" : `<div class="note">Sem foto, o anúncio chama muito menos atenção. Adicione em ✏️ Editar.</div>`}
-    ${p.photos?.length ? `<img class="hero" src="/api/public/photos/${p.photos[0]}" alt="">` : ""}
+    <div id="artBox"></div>
     <div class="card"><h3>📸 Instagram (feed/stories)</h3><textarea id="capIg">${esc(captionFor(p, b, linkIg, true))}</textarea>
       <div class="actions-row"><button data-copy="capIg">Copiar texto</button><button class="primary" data-share="capIg">Compartilhar${p.photos?.length ? " com foto" : ""}</button></div></div>
     <div class="card"><h3>🟢 Status do WhatsApp</h3><textarea id="capSt">${esc(captionFor(p, b, linkSt, true))}</textarea>
@@ -649,6 +649,7 @@ async function divulgarSheet(p) {
     <div class="card"><h3>💬 Mensagem para um cliente</h3><textarea id="capWa">${esc(captionFor(p, b, linkWa, false))}</textarea>
       <div class="actions-row"><button data-copy="capWa">Copiar texto</button><button class="primary" data-go-buyers="1">Avisar compatíveis</button></div>
       <p class="small muted">“Avisar compatíveis” prepara uma mensagem para cada cliente da sua base que combina com este imóvel (você aprova em Aprovar).</p></div>`);
+  renderArtBox(p, b);
   $("#pubNow")?.addEventListener("click", async () => { try { await api(`/properties/${p.id}/publish`, { method: "POST", body: { published: true } }); p.published = true; toast("Publicado na vitrine"); divulgarSheetReopen(p); } catch (e) { toast(e.message); } });
   $$("[data-copy]").forEach((x) => x.addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#" + x.dataset.copy).value); toast("Texto copiado"); } catch { toast("Selecione o texto e copie"); } }));
   $$("[data-share]").forEach((x) => x.addEventListener("click", async () => {
@@ -777,5 +778,123 @@ function importPropSheet() {
       toast(`${r.created} imóvel(is) importado(s)`); refreshPending();
     } catch (err) { toast(err.message); }
     btn.disabled = false;
+  });
+}
+
+
+// ---------------------------------------------------------------- artes para posts (geradas no próprio aparelho, grátis)
+const ART_COLORS = [["#0f6e6e", "Verde-azulado"], ["#1e3a5f", "Azul-marinho"], ["#8a6d1d", "Dourado"], ["#7a1f3d", "Vinho"], ["#1d1d1f", "Preto"]];
+const ART = { format: "feed", tpl: "destaque", color: "#0f6e6e", photo: 0 };
+async function igKeyword(p) {
+  try {
+    const c = await api("/integrations/instagram");
+    const rules = c.rules?.rules || [];
+    return (rules.find((r) => r.property_code === p.code) || rules.find((r) => !r.property_code) || {}).keyword || "QUERO";
+  } catch { return "QUERO"; }
+}
+function loadImg(src) { return new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = src; }); }
+function coverDraw(ctx, img, x, y, w, h) { const r = Math.max(w / img.width, h / img.height), iw = img.width * r, ih = img.height * r; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); ctx.restore(); }
+function wrapLines(ctx, text, maxW, maxLines) {
+  const words = String(text || "").split(/\s+/), lines = []; let cur = "";
+  for (const w of words) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width <= maxW) cur = t; else { if (cur) lines.push(cur); cur = w; } if (lines.length === maxLines) break; }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) { let l = lines[maxLines - 1]; while (ctx.measureText(l + "…").width > maxW && l.length) l = l.slice(0, -1); lines[maxLines - 1] = l + "…"; }
+  return lines;
+}
+function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
+function specsLine(p) { return [`${p.bedrooms} quarto${p.bedrooms === 1 ? "" : "s"}`, p.suites ? `${p.suites} suíte${p.suites > 1 ? "s" : ""}` : "", p.parking ? `${p.parking} vaga${p.parking > 1 ? "s" : ""}` : "", p.area_m2 ? `${Math.round(p.area_m2)} m²` : ""].filter(Boolean).join("  •  "); }
+async function drawArt(canvas, p, b, kw) {
+  const W = 1080, H = ART.format === "story" ? 1920 : 1350, u = W / 1080;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d"), font = (wt, sz) => `${wt} ${Math.round(sz * u)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
+  const accent = ART.color, pad = 64 * u;
+  let img = null;
+  if (p.photos?.length) { try { img = await loadImg(`/api/public/photos/${p.photos[Math.min(ART.photo, p.photos.length - 1)]}`); } catch {} }
+  const photoArea = (x, y, w, h) => { if (img) coverDraw(ctx, img, x, y, w, h); else { const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, accent); g.addColorStop(1, "#000"); ctx.fillStyle = g; ctx.fillRect(x, y, w, h); } };
+  const price = brl(p.price), sign = [b.brokerage, b.creci ? "CRECI " + b.creci : ""].filter(Boolean).join("  ·  ");
+  ctx.textBaseline = "alphabetic";
+  if (ART.tpl === "destaque") {
+    photoArea(0, 0, W, H);
+    const g = ctx.createLinearGradient(0, H * (ART.format === "story" ? 0.42 : 0.36), 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.35, "rgba(0,0,0,.78)"); g.addColorStop(1, "rgba(0,0,0,.94)");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+    ctx.font = font(700, 34); const tag = `${p.neighborhood.toUpperCase()} · NITERÓI`; const tw = ctx.measureText(tag).width;
+    ctx.fillStyle = accent; rrect(ctx, pad, pad + (ART.format === "story" ? 120 * u : 0), tw + 48 * u, 64 * u, 32 * u); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.fillText(tag, pad + 24 * u, pad + (ART.format === "story" ? 120 * u : 0) + 44 * u);
+    let y = H - (ART.format === "story" ? 520 : 470) * u;
+    ctx.font = font(800, 64); for (const l of wrapLines(ctx, p.title.replace(/\s*\(FICT[IÍ]CIO\)/i, ""), W - 2 * pad, 2)) { ctx.fillStyle = "#fff"; ctx.fillText(l, pad, y); y += 76 * u; }
+    ctx.font = font(500, 38); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText(specsLine(p), pad, y + 6 * u); y += 104 * u;
+    ctx.font = font(800, 92); ctx.fillStyle = "#fff"; ctx.fillText(price, pad, y); y += 48 * u;
+    const cta = `Comente ${kw} e receba tudo no direct`; ctx.font = font(800, 40); const cw = ctx.measureText(cta).width + 72 * u;
+    ctx.fillStyle = "#fff"; rrect(ctx, pad, y, cw, 92 * u, 46 * u); ctx.fill(); ctx.fillStyle = accent; ctx.fillText(cta, pad + 36 * u, y + 60 * u);
+    if (sign) { ctx.font = font(500, 30); ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.fillText(sign, pad, H - (ART.format === "story" ? 150 : 48) * u); }
+  } else {
+    const ph = H * (ART.format === "story" ? 0.56 : 0.5);
+    photoArea(0, 0, W, ph);
+    ctx.fillStyle = accent; ctx.fillRect(0, ph, W, H - ph);
+    ctx.fillStyle = "#fff"; ctx.font = font(700, 36); ctx.fillText(`${p.neighborhood} · Niterói`.toUpperCase(), pad, ph + 84 * u);
+    let y = ph + 170 * u; ctx.font = font(800, 60);
+    for (const l of wrapLines(ctx, p.title.replace(/\s*\(FICT[IÍ]CIO\)/i, ""), W - 2 * pad, 2)) { ctx.fillText(l, pad, y); y += 72 * u; }
+    ctx.font = font(500, 36); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText(specsLine(p), pad, y + 4 * u); y += 100 * u;
+    ctx.font = font(800, 84); ctx.fillStyle = "#fff"; ctx.fillText(price, pad, y);
+    const cta = `Comente ${kw} e receba no direct`; ctx.font = font(800, 40); const cw = ctx.measureText(cta).width + 72 * u;
+    const cy = y + 40 * u; // logo abaixo do preço, sem encostar
+    ctx.fillStyle = "#fff"; rrect(ctx, pad, cy, cw, 92 * u, 46 * u); ctx.fill(); ctx.fillStyle = accent; ctx.fillText(cta, pad + 36 * u, cy + 60 * u);
+    if (sign) { // assinatura no topo do painel, à direita (não disputa espaço com o botão)
+      ctx.font = font(500, 28); ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.textAlign = "right";
+      let sg = sign; while (ctx.measureText(sg).width > W * 0.42 && sg.length > 4) sg = sg.slice(0, -2);
+      ctx.fillText(sg === sign ? sg : sg + "…", W - pad, ph + 84 * u); ctx.textAlign = "left";
+    }
+  }
+}
+function briefingFor(p, b, kw) {
+  const pub = p.published ? `${location.origin}/imoveis?c=${encodeURIComponent(p.code)}` : "";
+  return [`Crie uma arte para Instagram divulgando este imóvel à venda. Quero duas versões: feed (1080×1350) e story (1080×1920), em formato que eu consiga baixar como imagem.`,
+    ``, `Dados (use só estes, não invente nada):`,
+    `- Imóvel: ${p.title.replace(/\s*\(FICT[IÍ]CIO\)/i, "")}`, `- Bairro: ${p.neighborhood}, Niterói (RJ)`, `- ${specsLine(p).replace(/  •  /g, ", ")}`,
+    `- Preço: ${brl(p.price)}${p.condo_fee ? ` · condomínio ${brl(p.condo_fee)}` : ""}${p.iptu_year ? ` · IPTU ${brl(p.iptu_year)}/ano` : ""}`,
+    (p.features || []).length ? `- Destaques: ${p.features.join(", ")}` : "", p.description ? `- Descrição: ${p.description}` : "",
+    `- Chamada para ação: "Comente ${kw} e receba fotos e valores no direct"`,
+    `- Assinatura: ${[b.brokerage, b.creci ? "CRECI " + b.creci : ""].filter(Boolean).join(" · ")}`, pub ? `- Link do anúncio: ${pub}` : "",
+    ``, `Estilo: elegante e limpo, texto bem legível no celular, cor principal ${ART.color}. Use as fotos anexadas; a primeira é a principal.`].filter((x) => x !== "").join("\n");
+}
+async function renderArtBox(p, b) {
+  const box = $("#artBox"); if (!box) return;
+  const kw = await igKeyword(p);
+  box.innerHTML = `<div class="card art"><h3>🎨 Arte para o post</h3>
+    <div class="seg" id="artFmt"><button data-v="feed" class="${ART.format === "feed" ? "on" : ""}">Feed 4:5</button><button data-v="story" class="${ART.format === "story" ? "on" : ""}">Story 9:16</button></div>
+    <div class="seg" id="artTpl"><button data-v="destaque" class="${ART.tpl === "destaque" ? "on" : ""}">Foto inteira</button><button data-v="painel" class="${ART.tpl === "painel" ? "on" : ""}">Foto + painel</button></div>
+    <div class="swatches">${ART_COLORS.map(([c, n]) => `<button data-c="${c}" title="${n}" aria-label="${n}" style="background:${c}" class="${ART.color === c ? "on" : ""}"></button>`).join("")}</div>
+    ${p.photos?.length > 1 ? `<div class="seg" id="artPhoto">${p.photos.map((_, i) => `<button data-v="${i}" class="${ART.photo === i ? "on" : ""}">Foto ${i + 1}</button>`).join("")}</div>` : ""}
+    <canvas id="artCanvas" class="art-canvas"></canvas>
+    ${p.photos?.length ? "" : '<p class="small muted">Sem foto: a arte usa um fundo de cor. Coloque fotos em ✏️ Editar para ficar bem melhor.</p>'}
+    <div class="actions-row"><button id="artDl">⬇ Baixar arte</button><button class="primary" id="artShare">Compartilhar arte</button></div>
+    <details style="margin-top:10px"><summary><b>✨ Arte personalizada com o Claude</b></summary>
+      <p class="small">Para posts especiais: copie o briefing, abra o Claude, cole o texto e anexe as fotos.</p>
+      <textarea id="artBrief" style="min-height:160px">${esc(briefingFor(p, b, kw))}</textarea>
+      <div class="actions-row"><button id="briefCopy">Copiar briefing</button><a class="btn primary" href="https://claude.ai/new" target="_blank" rel="noopener">Abrir o Claude</a></div>
+      ${p.photos?.length ? '<button id="photosDl" style="width:100%;margin-top:8px">⬇ Baixar fotos originais</button>' : ""}
+    </details></div>`;
+  const cv = $("#artCanvas");
+  const redraw = async () => { await drawArt(cv, p, b, kw); $("#artBrief").value = briefingFor(p, b, kw); };
+  const seg = (id, key, num) => $$(`#${id} button`).forEach((x) => x.addEventListener("click", () => { ART[key] = num ? Number(x.dataset.v) : x.dataset.v; $$(`#${id} button`).forEach((y) => y.classList.toggle("on", y === x)); redraw(); }));
+  seg("artFmt", "format"); seg("artTpl", "tpl"); if ($("#artPhoto")) seg("artPhoto", "photo", true);
+  $$(".swatches button").forEach((x) => x.addEventListener("click", () => { ART.color = x.dataset.c; $$(".swatches button").forEach((y) => y.classList.toggle("on", y === x)); redraw(); }));
+  await redraw();
+  const blob = () => new Promise((ok) => cv.toBlob(ok, "image/jpeg", 0.92));
+  const fname = () => `${p.code}-${ART.format}.jpg`;
+  const download = (bl, name) => { const a = document.createElement("a"); a.href = URL.createObjectURL(bl); a.download = name; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 800); };
+  $("#artDl").addEventListener("click", async () => { download(await blob(), fname()); toast("Arte baixada"); });
+  $("#artShare").addEventListener("click", async () => {
+    const file = new File([await blob()], fname(), { type: "image/jpeg" });
+    const text = $("#capIg")?.value || "";
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { try { await navigator.clipboard.writeText(text); } catch {} await navigator.share({ files: [file], text }); toast("Legenda copiada: cole no post."); }
+      else { download(file, fname()); toast("Arte baixada (este aparelho não compartilha imagem direto)."); }
+    } catch (e) { if (e.name !== "AbortError") toast("Não foi possível compartilhar; use Baixar arte."); }
+  });
+  $("#briefCopy").addEventListener("click", async () => { try { await navigator.clipboard.writeText($("#artBrief").value); toast("Briefing copiado: cole no Claude"); } catch { toast("Selecione o texto e copie"); } });
+  $("#photosDl")?.addEventListener("click", async () => {
+    for (const [i, id] of p.photos.entries()) { const bl = await fetch(`/api/public/photos/${id}`).then((r) => r.blob()); download(bl, `${p.code}-foto-${i + 1}.jpg`); await new Promise((r) => setTimeout(r, 400)); }
+    toast("Fotos baixadas: anexe no Claude");
   });
 }
