@@ -55,6 +55,7 @@ Com o token configurado (Mais → Configurações → "Leads da imobiliária"), 
 Depois de conectado (Mais → Configurações → Instagram), quem comentar a palavra-chave num post recebe na hora uma mensagem no direct com o link do imóvel ou da vitrine, e entra no app como cliente.
 - Dá para criar palavras diferentes por imóvel (ex.: "AP1" leva direto ao anúncio do AP1).
 - Directs que os clientes mandam aparecem no app, e o agente sugere a resposta para você aprovar. O Instagram só deixa responder até 24 h depois da última mensagem do cliente.
+- **Responder directs sozinho** (opção em Configurações → Instagram): o agente responde na hora, faz as perguntas de qualificação e manda os imóveis compatíveis com link. Visitas, propostas e mensagens suspeitas continuam esperando você.
 - Dica de post: "Comente **QUERO** que te mando fotos e valor no direct."
 
 ## Modo simples

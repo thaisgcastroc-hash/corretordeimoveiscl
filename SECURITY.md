@@ -56,6 +56,7 @@ Sem a API da Meta, quem envia é a corretora (link `wa.me` com o texto pronto). 
 - **Só a API oficial** ("Instagram API with Instagram Login"). Nada de robôs ou automação não oficial, que levam a banimento. Nada de mensagem para quem não procurou a conta.
 - **Comentário com palavra-chave:** gera **uma** resposta privada por comentário (regra da Meta, até 7 dias). O texto é aprovado pela corretora ao salvar a regra, e o envio fica auditado como `regra:<palavra>`. A interrupção emergencial retém o envio, e o Modo 1 (Observador) não envia nada.
 - **Directs:** as respostas seguem o fluxo normal de aprovação e só saem dentro da janela de 24 h desde a última mensagem do cliente. Fora dela, ficam bloqueadas.
+- **Responder directs sozinho:** desligado por padrão. A corretora liga em Configurações, e isso fica auditado. Só envia `reply_inbound` pelo Instagram. Não envia quando a mensagem é suspeita (injection), com a interrupção emergencial ativa, no Modo 1 ou com opt-out. Visitas e propostas continuam exigindo aprovação.
 - **Webhook:** exige assinatura `X-Hub-Signature-256` com `IG_APP_SECRET`. A verificação usa `IG_VERIFY_TOKEN`, e eventos repetidos são ignorados (pelo id do comentário ou da mensagem).
 - **Token:** o token de longa duração (60 dias) é renovado sozinho no ciclo do despertador.
 

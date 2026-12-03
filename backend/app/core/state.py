@@ -18,7 +18,7 @@ DEFAULTS: dict = {
     "c2s_sync": {"last_updated": None, "last_run": None, "last_result": None},
     "instagram": {"token": None, "refreshed_at": None, "refresh_error": None},
     # Regras "comente PALAVRA e receba no direct" (configuradas pela corretora = aprovação do texto)
-    "ig_rules": {"enabled": True, "rules": [
+    "ig_rules": {"enabled": True, "auto_reply_dm": False, "rules": [
         {"keyword": "QUERO", "property_code": None,
          "message": "Oi, {nome}! Obrigada pelo interesse 😊 Aqui estão fotos, valores e detalhes: {link}\n"
                     "Se quiser, me mande seu WhatsApp por aqui que a corretora fala com você."}]},
