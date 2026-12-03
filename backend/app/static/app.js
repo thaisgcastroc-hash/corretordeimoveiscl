@@ -783,8 +783,16 @@ function importPropSheet() {
 
 
 // ---------------------------------------------------------------- artes para posts (geradas no próprio aparelho, grátis)
-const ART_COLORS = [["#0f6e6e", "Verde-azulado"], ["#1e3a5f", "Azul-marinho"], ["#8a6d1d", "Dourado"], ["#7a1f3d", "Vinho"], ["#1d1d1f", "Preto"]];
-const ART = { format: "feed", tpl: "destaque", color: "#0f6e6e", photo: 0 };
+const ART_COLORS = [["#0f6e6e", "Verde-azulado"], ["#1e3a5f", "Azul-marinho"], ["#9a7420", "Dourado"], ["#7a1f3d", "Vinho"], ["#1d1d1f", "Preto"]];
+const ART_TPLS = [["elegante", "Elegante"], ["galeria", "Galeria"], ["impacto", "Impacto"]];
+const ART = { format: "feed", tpl: "elegante", color: "#0f6e6e", photo: 0 };
+const FF = 'Montserrat, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+const DARK = "#17191e", GRAY = "#6b7280";
+let artFontsReady = null;
+function artFonts() {
+  if (!artFontsReady) artFontsReady = document.fonts ? Promise.all([500, 600, 700, 800].map((w) => document.fonts.load(`${w} 40px Montserrat`))).catch(() => {}) : Promise.resolve();
+  return artFontsReady;
+}
 async function igKeyword(p) {
   try {
     const c = await api("/integrations/instagram");
@@ -793,58 +801,156 @@ async function igKeyword(p) {
   } catch { return "QUERO"; }
 }
 function loadImg(src) { return new Promise((ok, err) => { const i = new Image(); i.onload = () => ok(i); i.onerror = err; i.src = src; }); }
+const artImgCache = new Map();
+function artImg(id) { if (!artImgCache.has(id)) artImgCache.set(id, loadImg(`/api/public/photos/${id}`).catch(() => null)); return artImgCache.get(id); }
 function coverDraw(ctx, img, x, y, w, h) { const r = Math.max(w / img.width, h / img.height), iw = img.width * r, ih = img.height * r; ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.drawImage(img, x + (w - iw) / 2, y + (h - ih) / 2, iw, ih); ctx.restore(); }
 function wrapLines(ctx, text, maxW, maxLines) {
   const words = String(text || "").split(/\s+/), lines = []; let cur = "";
   for (const w of words) { const t = cur ? cur + " " + w : w; if (ctx.measureText(t).width <= maxW) cur = t; else { if (cur) lines.push(cur); cur = w; } if (lines.length === maxLines) break; }
   if (cur && lines.length < maxLines) lines.push(cur);
-  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) { let l = lines[maxLines - 1]; while (ctx.measureText(l + "…").width > maxW && l.length) l = l.slice(0, -1); lines[maxLines - 1] = l + "…"; }
+  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) { let l = lines[maxLines - 1]; while (ctx.measureText(l + "…").width > maxW && l.length) l = l.slice(0, -1); lines[maxLines - 1] = l.trim() + "…"; }
   return lines;
 }
 function rrect(ctx, x, y, w, h, r) { ctx.beginPath(); ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r); ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); }
 function specsLine(p) { return [`${p.bedrooms} quarto${p.bedrooms === 1 ? "" : "s"}`, p.suites ? `${p.suites} suíte${p.suites > 1 ? "s" : ""}` : "", p.parking ? `${p.parking} vaga${p.parking > 1 ? "s" : ""}` : "", p.area_m2 ? `${Math.round(p.area_m2)} m²` : ""].filter(Boolean).join("  •  "); }
-async function drawArt(canvas, p, b, kw) {
-  const W = 1080, H = ART.format === "story" ? 1920 : 1350, u = W / 1080;
-  canvas.width = W; canvas.height = H;
-  const ctx = canvas.getContext("2d"), font = (wt, sz) => `${wt} ${Math.round(sz * u)}px system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`;
-  const accent = ART.color, pad = 64 * u;
-  let img = null;
-  if (p.photos?.length) { try { img = await loadImg(`/api/public/photos/${p.photos[Math.min(ART.photo, p.photos.length - 1)]}`); } catch {} }
-  const photoArea = (x, y, w, h) => { if (img) coverDraw(ctx, img, x, y, w, h); else { const g = ctx.createLinearGradient(0, y, 0, y + h); g.addColorStop(0, accent); g.addColorStop(1, "#000"); ctx.fillStyle = g; ctx.fillRect(x, y, w, h); } };
-  const price = brl(p.price), sign = [b.brokerage, b.creci ? "CRECI " + b.creci : ""].filter(Boolean).join("  ·  ");
-  ctx.textBaseline = "alphabetic";
-  if (ART.tpl === "destaque") {
-    photoArea(0, 0, W, H);
-    const g = ctx.createLinearGradient(0, H * (ART.format === "story" ? 0.42 : 0.36), 0, H); g.addColorStop(0, "rgba(0,0,0,0)"); g.addColorStop(0.35, "rgba(0,0,0,.78)"); g.addColorStop(1, "rgba(0,0,0,.94)");
-    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-    ctx.font = font(700, 34); const tag = `${p.neighborhood.toUpperCase()} · NITERÓI`; const tw = ctx.measureText(tag).width;
-    ctx.fillStyle = accent; rrect(ctx, pad, pad + (ART.format === "story" ? 120 * u : 0), tw + 48 * u, 64 * u, 32 * u); ctx.fill();
-    ctx.fillStyle = "#fff"; ctx.fillText(tag, pad + 24 * u, pad + (ART.format === "story" ? 120 * u : 0) + 44 * u);
-    let y = H - (ART.format === "story" ? 520 : 470) * u;
-    ctx.font = font(800, 64); for (const l of wrapLines(ctx, p.title.replace(/\s*\(FICT[IÍ]CIO\)/i, ""), W - 2 * pad, 2)) { ctx.fillStyle = "#fff"; ctx.fillText(l, pad, y); y += 76 * u; }
-    ctx.font = font(500, 38); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText(specsLine(p), pad, y + 6 * u); y += 104 * u;
-    ctx.font = font(800, 92); ctx.fillStyle = "#fff"; ctx.fillText(price, pad, y); y += 48 * u;
-    const cta = `Comente ${kw} e receba tudo no direct`; ctx.font = font(800, 40); const cw = ctx.measureText(cta).width + 72 * u;
-    ctx.fillStyle = "#fff"; rrect(ctx, pad, y, cw, 92 * u, 46 * u); ctx.fill(); ctx.fillStyle = accent; ctx.fillText(cta, pad + 36 * u, y + 60 * u);
-    if (sign) { ctx.font = font(500, 30); ctx.fillStyle = "rgba(255,255,255,.75)"; ctx.fillText(sign, pad, H - (ART.format === "story" ? 150 : 48) * u); }
-  } else {
-    const ph = H * (ART.format === "story" ? 0.56 : 0.5);
-    photoArea(0, 0, W, ph);
-    ctx.fillStyle = accent; ctx.fillRect(0, ph, W, H - ph);
-    ctx.fillStyle = "#fff"; ctx.font = font(700, 36); ctx.fillText(`${p.neighborhood} · Niterói`.toUpperCase(), pad, ph + 84 * u);
-    let y = ph + 170 * u; ctx.font = font(800, 60);
-    for (const l of wrapLines(ctx, p.title.replace(/\s*\(FICT[IÍ]CIO\)/i, ""), W - 2 * pad, 2)) { ctx.fillText(l, pad, y); y += 72 * u; }
-    ctx.font = font(500, 36); ctx.fillStyle = "rgba(255,255,255,.9)"; ctx.fillText(specsLine(p), pad, y + 4 * u); y += 100 * u;
-    ctx.font = font(800, 84); ctx.fillStyle = "#fff"; ctx.fillText(price, pad, y);
-    const cta = `Comente ${kw} e receba no direct`; ctx.font = font(800, 40); const cw = ctx.measureText(cta).width + 72 * u;
-    const cy = y + 40 * u; // logo abaixo do preço, sem encostar
-    ctx.fillStyle = "#fff"; rrect(ctx, pad, cy, cw, 92 * u, 46 * u); ctx.fill(); ctx.fillStyle = accent; ctx.fillText(cta, pad + 36 * u, cy + 60 * u);
-    if (sign) { // assinatura no topo do painel, à direita (não disputa espaço com o botão)
-      ctx.font = font(500, 28); ctx.fillStyle = "rgba(255,255,255,.8)"; ctx.textAlign = "right";
-      let sg = sign; while (ctx.measureText(sg).width > W * 0.42 && sg.length > 4) sg = sg.slice(0, -2);
-      ctx.fillText(sg === sign ? sg : sg + "…", W - pad, ph + 84 * u); ctx.textAlign = "left";
-    }
+function specItems(p) { return [[p.bedrooms, p.bedrooms === 1 ? "quarto" : "quartos"], [p.suites, p.suites === 1 ? "suíte" : "suítes"], [p.parking, p.parking === 1 ? "vaga" : "vagas"], [p.area_m2 ? Math.round(p.area_m2) : 0, "m²"]].filter(([n]) => n > 0); }
+function cleanTitle(p) { return String(p.title || "").replace(/\s*\(FICT[IÍ]CIO\)/i, "").trim(); }
+function shade(hex, f) { const n = parseInt(hex.slice(1), 16), m = (c) => Math.round(f < 0 ? c * (1 + f) : c + (255 - c) * f); return `rgb(${m(n >> 16)},${m((n >> 8) & 255)},${m(n & 255)})`; }
+function setFont(ctx, w, size, ls = 0) { ctx.font = `${w} ${size}px ${FF}`; if ("letterSpacing" in ctx) ctx.letterSpacing = `${ls}px`; }
+function txt(ctx, s, x, y, { w = 700, size = 32, color = "#fff", align = "left", ls = 0, shadow = 0 } = {}) {
+  setFont(ctx, w, size, ls); ctx.fillStyle = color; ctx.textAlign = align;
+  if (shadow) { ctx.shadowColor = "rgba(0,0,0,.5)"; ctx.shadowBlur = shadow; ctx.shadowOffsetY = 2; }
+  ctx.fillText(s, x, y);
+  ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetY = 0; ctx.textAlign = "left"; setFont(ctx, w, size, 0);
+}
+function fitSize(ctx, s, w, size, maxW, min = 18, ls = 0) { let sz = size; setFont(ctx, w, sz, ls); while (ctx.measureText(s).width > maxW && sz > min) { sz -= 2; setFont(ctx, w, sz, ls); } setFont(ctx, w, sz, 0); return sz; }
+function brandSign(b) { return { name: b.brokerage || "", creci: b.creci ? `CRECI ${b.creci}` : "" }; }
+function photoOr(A, img, x, y, w, h) {
+  const { ctx } = A;
+  if (img) return coverDraw(ctx, img, x, y, w, h);
+  const g = ctx.createLinearGradient(x, y, x + w, y + h); g.addColorStop(0, shade(A.accent, 0.15)); g.addColorStop(1, shade(A.accent, -0.7)); ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+}
+// faixa "Comente QUERO e receba ... no direct", com a palavra-chave em destaque
+function ctaBar(ctx, x, y, w, h, kw, bg, fg, r) {
+  ctx.fillStyle = bg; rrect(ctx, x, y, w, h, r); ctx.fill();
+  const tails = ["e receba fotos e valores no direct", "e receba tudo no direct", "e receba no direct"];
+  let size = 31, tail = tails[0], m;
+  const measure = () => { setFont(ctx, 600, size); const a = ctx.measureText("Comente ").width, c = ctx.measureText(" " + tail).width; setFont(ctx, 800, size, 1); const k = ctx.measureText(kw).width + size * 0.9; return [a, k, c]; };
+  for (const t of tails) { tail = t; size = 31; m = measure(); while (m[0] + m[1] + m[2] > w - 56 && size > 24) { size -= 1; m = measure(); } if (m[0] + m[1] + m[2] <= w - 56) break; }
+  let cx = x + (w - (m[0] + m[1] + m[2])) / 2; const mid = y + h / 2, base = mid + size * 0.36;
+  txt(ctx, "Comente", cx, base, { w: 600, size, color: fg }); cx += m[0];
+  ctx.fillStyle = fg; rrect(ctx, cx, mid - size * 0.88, m[1], size * 1.76, size * 0.88); ctx.fill();
+  txt(ctx, kw, cx + m[1] / 2, base, { w: 800, size, color: bg, align: "center", ls: 1 }); cx += m[1];
+  txt(ctx, " " + tail, cx, base, { w: 600, size, color: fg });
+}
+function pill(ctx, s, x, y, { bg, fg, size = 22, align = "left" }) {
+  setFont(ctx, 800, size, 3); const w = ctx.measureText(s).width + size * 2, h = size * 2.3; setFont(ctx, 800, size);
+  const px = align === "right" ? x - w : x;
+  ctx.fillStyle = bg; rrect(ctx, px, y, w, h, h / 2); ctx.fill();
+  txt(ctx, s, px + w / 2, y + h / 2 + size * 0.36, { w: 800, size, color: fg, align: "center", ls: 3 });
+  return h;
+}
+
+// 1) Elegante: foto inteira + cartão branco com os dados
+function tplElegante(A) {
+  const { ctx, W, H, story, accent, p, b, kw } = A;
+  photoOr(A, A.imgs[0], 0, 0, W, H);
+  const tg = ctx.createLinearGradient(0, 0, 0, story ? 420 : 280); tg.addColorStop(0, "rgba(0,0,0,.55)"); tg.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = tg; ctx.fillRect(0, 0, W, story ? 420 : 280);
+  const pad = 56, top = story ? 200 : 52, s = brandSign(b);
+  if (s.name) txt(ctx, s.name, pad, top + 36, { w: 700, size: fitSize(ctx, s.name, 700, 30, W * 0.55), shadow: 12 });
+  pill(ctx, "À VENDA", W - pad, top, { bg: "#fff", fg: accent, size: 20, align: "right" });
+
+  const cx = 40, cw = W - 80, ip = 48, inner = cw - 2 * ip, specs = specItems(p);
+  setFont(ctx, 800, 48); const lines = wrapLines(ctx, A.title, inner, 2);
+  const specH = specs.length ? 150 : 0, ctaH = 104;
+  const h = 68 + 66 + (lines.length - 1) * 58 + 34 + specH + 112 + 34 + ctaH;
+  const y0 = H - (story ? 290 : 40) - h;
+  ctx.save(); ctx.shadowColor = "rgba(0,0,0,.28)"; ctx.shadowBlur = 48; ctx.shadowOffsetY = 12; ctx.fillStyle = "#fff"; rrect(ctx, cx, y0, cw, h, 30); ctx.fill(); ctx.restore();
+  const L = cx + ip;
+  txt(ctx, `${p.neighborhood} · Niterói`.toUpperCase(), L, y0 + 68, { w: 700, size: 22, color: accent, ls: 4 });
+  let y = y0 + 68 + 66;
+  for (const l of lines) { txt(ctx, l, L, y, { w: 800, size: 48, color: DARK }); y += 58; }
+  y += -58 + 34;
+  const rule = (yy) => { ctx.fillStyle = "#e7e9ee"; ctx.fillRect(L, yy, inner, 2); };
+  rule(y);
+  if (specs.length) {
+    const colW = inner / specs.length;
+    specs.forEach(([n, lab], i) => {
+      const mx = L + colW * i + colW / 2;
+      txt(ctx, String(n), mx, y + 74, { w: 800, size: 46, color: DARK, align: "center" });
+      txt(ctx, lab.toUpperCase(), mx, y + 112, { w: 600, size: 18, color: GRAY, align: "center", ls: 3 });
+      if (i) { ctx.fillStyle = "#e7e9ee"; ctx.fillRect(L + colW * i, y + 34, 2, 84); }
+    });
+    y += specH; rule(y);
   }
+  txt(ctx, "VALOR DE VENDA", L, y + 46, { w: 700, size: 18, color: GRAY, ls: 3 });
+  txt(ctx, A.price, L, y + 112, { w: 800, size: fitSize(ctx, A.price, 800, 60, inner * 0.6), color: accent });
+  if (s.name) txt(ctx, s.name, L + inner, y + 74, { w: 700, size: fitSize(ctx, s.name, 700, 24, inner * 0.38), color: DARK, align: "right" });
+  if (s.creci) txt(ctx, s.creci, L + inner, y + 106, { w: 500, size: 20, color: GRAY, align: "right" });
+  const cy = y0 + h - ctaH;
+  ctx.save(); rrect(ctx, cx, y0, cw, h, 30); ctx.clip(); ctaBar(ctx, cx, cy, cw, ctaH, kw, accent, "#fff", 0); ctx.restore();
+}
+
+// 2) Galeria: mosaico de fotos + painel claro
+function tplGaleria(A) {
+  const { ctx, W, H, story, accent, p, b, kw, imgs } = A;
+  ctx.fillStyle = "#f7f5f0"; ctx.fillRect(0, 0, W, H);
+  const ph = story ? 1160 : 700, gap = 8;
+  if (imgs.length >= 3) { const bw = Math.round((W - gap) * 0.62), sh = (ph - gap) / 2; photoOr(A, imgs[0], 0, 0, bw, ph); photoOr(A, imgs[1], bw + gap, 0, W - bw - gap, sh); photoOr(A, imgs[2], bw + gap, sh + gap, W - bw - gap, sh); }
+  else if (imgs.length === 2) { const hw = (W - gap) / 2; photoOr(A, imgs[0], 0, 0, hw, ph); photoOr(A, imgs[1], hw + gap, 0, hw, ph); }
+  else photoOr(A, imgs[0], 0, 0, W, ph);
+  const pad = 64, s = brandSign(b);
+  pill(ctx, "À VENDA", pad, story ? 200 : 48, { bg: accent, fg: "#fff", size: 20 });
+  let y = ph;
+  ctx.fillStyle = accent; ctx.fillRect(pad, y + 52, 72, 6);
+  txt(ctx, `${p.neighborhood} · Niterói`.toUpperCase(), pad, y + 108, { w: 700, size: 24, color: accent, ls: 4 });
+  setFont(ctx, 800, 50); const lines = wrapLines(ctx, A.title, W - 2 * pad, 2);
+  y += 108 + 66; for (const l of lines) { txt(ctx, l, pad, y, { w: 800, size: 50, color: DARK }); y += 60; } y -= 60;
+  const sl = specItems(p).map(([n, l]) => `${n} ${l}`).join("   ·   ");
+  if (sl) { y += 54; txt(ctx, sl, pad, y, { w: 600, size: fitSize(ctx, sl, 600, 28, W - 2 * pad), color: "#4b5160" }); }
+  y += 92; txt(ctx, A.price, pad, y, { w: 800, size: fitSize(ctx, A.price, 800, 66, W - 2 * pad), color: accent });
+  const signY = H - (story ? 270 : 50), ctaY = signY - 44 - 96;
+  ctaBar(ctx, pad, ctaY, W - 2 * pad, 96, kw, accent, "#fff", 48);
+  const sg = [s.name, s.creci].filter(Boolean).join("  ·  ");
+  if (sg) txt(ctx, sg, W / 2, signY, { w: 600, size: fitSize(ctx, sg, 600, 22, W - 2 * pad), color: GRAY, align: "center", ls: 1 });
+}
+
+// 3) Impacto: foto inteira escura, bairro e preço grandes
+function tplImpacto(A) {
+  const { ctx, W, H, story, accent, p, b, kw } = A;
+  photoOr(A, A.imgs[0], 0, 0, W, H);
+  const g = ctx.createLinearGradient(0, H * 0.3, 0, H); g.addColorStop(0, "rgba(8,9,12,0)"); g.addColorStop(0.45, "rgba(8,9,12,.62)"); g.addColorStop(1, "rgba(8,9,12,.94)"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  const tg = ctx.createLinearGradient(0, 0, 0, 300); tg.addColorStop(0, "rgba(0,0,0,.45)"); tg.addColorStop(1, "rgba(0,0,0,0)"); ctx.fillStyle = tg; ctx.fillRect(0, 0, W, 300);
+  const pad = 64, top = story ? 200 : 56, s = brandSign(b);
+  txt(ctx, "À VENDA", pad, top + 30, { w: 800, size: 26, ls: 8, shadow: 10 });
+  ctx.fillStyle = accent; ctx.fillRect(pad, top + 50, 64, 6);
+  if (s.name) txt(ctx, s.name, W - pad, top + 30, { w: 600, size: fitSize(ctx, s.name, 600, 24, W * 0.45), align: "right", shadow: 10 });
+  const signY = H - (story ? 270 : 56), ctaY = signY - 46 - 96;
+  ctaBar(ctx, pad, ctaY, W - 2 * pad, 96, kw, "#fff", accent, 48);
+  const sg = [s.name, s.creci].filter(Boolean).join("  ·  ");
+  if (sg) txt(ctx, sg, W / 2, signY, { w: 500, size: fitSize(ctx, sg, 500, 22, W - 2 * pad), color: "rgba(255,255,255,.75)", align: "center", ls: 1 });
+  const psz = fitSize(ctx, A.price, 800, 76, W - 2 * pad - 60); setFont(ctx, 800, psz); const pw = ctx.measureText(A.price).width;
+  const pTop = ctaY - 56 - psz * 1.3;
+  ctx.fillStyle = accent; rrect(ctx, pad, pTop, pw + 56, psz * 1.3, 16); ctx.fill();
+  txt(ctx, A.price, pad + 28, pTop + psz * 1.3 / 2 + psz * 0.36, { w: 800, size: psz });
+  let y = pTop - 34;
+  const sl = specItems(p).map(([n, l]) => `${n} ${l}`).join("  |  ");
+  if (sl) { txt(ctx, sl, pad, y, { w: 600, size: fitSize(ctx, sl, 600, 30, W - 2 * pad), color: "rgba(255,255,255,.92)", shadow: 8 }); y -= 56; }
+  txt(ctx, A.title, pad, y, { w: 500, size: fitSize(ctx, A.title, 500, 32, W - 2 * pad), color: "rgba(255,255,255,.85)", shadow: 8 }); y -= 50;
+  const bairro = p.neighborhood.toUpperCase();
+  txt(ctx, bairro, pad - 4, y, { w: 800, size: fitSize(ctx, bairro, 800, 104, W - 2 * pad, 40, 2), ls: 2, shadow: 16 });
+}
+
+async function drawArt(canvas, p, b, kw) {
+  await artFonts();
+  const W = 1080, story = ART.format === "story", H = story ? 1920 : 1350;
+  canvas.width = W; canvas.height = H;
+  const ctx = canvas.getContext("2d"); ctx.textBaseline = "alphabetic";
+  const ids = p.photos || [], main = Math.min(ART.photo, Math.max(ids.length - 1, 0));
+  const order = ids.length ? [ids[main], ...ids.filter((_, i) => i !== main)] : [];
+  const imgs = (await Promise.all(order.slice(0, 3).map(artImg))).filter(Boolean);
+  const A = { ctx, W, H, story, accent: ART.color, p, b, kw, imgs, title: cleanTitle(p), price: brl(p.price) };
+  ({ elegante: tplElegante, galeria: tplGaleria, impacto: tplImpacto }[ART.tpl] || tplElegante)(A);
 }
 function briefingFor(p, b, kw) {
   const pub = p.published ? `${location.origin}/imoveis?c=${encodeURIComponent(p.code)}` : "";
@@ -862,7 +968,7 @@ async function renderArtBox(p, b) {
   const kw = await igKeyword(p);
   box.innerHTML = `<div class="card art"><h3>🎨 Arte para o post</h3>
     <div class="seg" id="artFmt"><button data-v="feed" class="${ART.format === "feed" ? "on" : ""}">Feed 4:5</button><button data-v="story" class="${ART.format === "story" ? "on" : ""}">Story 9:16</button></div>
-    <div class="seg" id="artTpl"><button data-v="destaque" class="${ART.tpl === "destaque" ? "on" : ""}">Foto inteira</button><button data-v="painel" class="${ART.tpl === "painel" ? "on" : ""}">Foto + painel</button></div>
+    <div class="seg" id="artTpl">${ART_TPLS.map(([v, n]) => `<button data-v="${v}" class="${ART.tpl === v ? "on" : ""}">${n}</button>`).join("")}</div>
     <div class="swatches">${ART_COLORS.map(([c, n]) => `<button data-c="${c}" title="${n}" aria-label="${n}" style="background:${c}" class="${ART.color === c ? "on" : ""}"></button>`).join("")}</div>
     ${p.photos?.length > 1 ? `<div class="seg" id="artPhoto">${p.photos.map((_, i) => `<button data-v="${i}" class="${ART.photo === i ? "on" : ""}">Foto ${i + 1}</button>`).join("")}</div>` : ""}
     <canvas id="artCanvas" class="art-canvas"></canvas>
