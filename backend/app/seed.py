@@ -84,6 +84,13 @@ LOSS_REASONS = ["Preço acima do orçamento", "Comprou com outra imobiliária", 
 def seed(session: Session, force: bool = False) -> dict:
     if not force and session.scalar(select(func.count()).select_from(Lead)):
         return {"seeded": False, "reason": "base já possui dados"}
+    from .models import AuditLog, Property as _P
+    if not force and session.scalar(select(func.count()).select_from(_P)):
+        return {"seeded": False, "reason": "base já possui imóveis"}
+    if not force and session.scalar(select(func.count()).select_from(AuditLog)
+                                    .where(AuditLog.event == "fictitious_purged")):
+        # a corretora já apagou a demonstração neste banco: nunca recriar
+        return {"seeded": False, "reason": "dados de demonstração já foram apagados"}
     rng = random.Random(42)
     now = utcnow()
     market.seed_knowledge(session)

@@ -245,3 +245,18 @@ def test_api_approval_flow_with_edit(monkeypatch, integ):
         for k in ("SEED_ON_START", "ADMIN_EMAIL", "ADMIN_PASSWORD", "COOKIE_SECURE", "WEBHOOK_SECRET", "DATABASE_URL"):
             monkeypatch.delenv(k, raising=False)
         config.reload_settings()
+
+
+
+def test_seed_never_returns_after_purge(session):
+    from app.core.audit import audit
+    from app.seed import seed
+    assert seed(session)["seeded"] is True
+    session.query(Action).delete()
+    for m in (Lead, Property):
+        for x in session.query(m).all():
+            session.delete(x)
+    audit(session, "admin", "fictitious_purged", leads=50, properties=30)
+    session.flush()
+    assert seed(session) == {"seeded": False, "reason": "dados de demonstração já foram apagados"}
+    assert session.query(Lead).count() == 0
