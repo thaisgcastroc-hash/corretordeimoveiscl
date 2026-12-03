@@ -7,7 +7,7 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **156 passed** (≈11 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **167 passed** (≈12 s) |
 | PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **156 passed** (≈28 s) |
 
 | Arquivo | Testes |
@@ -22,6 +22,8 @@
 | `tests/test_photos.py` | 6 |
 | `tests/test_c2s.py` | 7 |
 | `tests/test_instagram.py` | 11 |
+| `tests/test_property_import.py` | 10 |
+| `tests/test_resilience_e2e.py` (+1: demonstração não volta) | — |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -99,6 +101,18 @@ Verificação manual no iPhone emulado, sem erros de console:
 - resposta automática de directs com links dos imóveis compatíveis;
 - resposta automática desligada por padrão, e retida com mensagem suspeita, interrupção emergencial ou Modo 1.
 - **Não testado:** chamadas reais à Meta, porque não há app nem token.
+
+## Importação de imóveis (sessão 6)
+- **Testes automáticos:**
+  - preços em vários formatos (850000, R$ 850.000,00, 850 mil, 1,2 milhão);
+  - cabeçalhos com e sem acento, bairro normalizado, tipo e características;
+  - linha inválida reportada sem quebrar o restante;
+  - código repetido ignorado;
+  - publicação em lote;
+  - mensagens para compradores compatíveis geradas;
+  - assistente sem permissão.
+- **Verificação manual no iPhone emulado:** baixar o modelo pelo app, importar e conferir na vitrine pública.
+- **Não testado:** essa suíte não rodou em PostgreSQL.
 
 ## Cobertura dos requisitos (seção 20)
 

@@ -367,6 +367,7 @@ document.addEventListener("click", (e) => {
   if (e.target.id === "newLeadBtn") newLeadSheet();
   if (e.target.id === "importBtn") importSheet();
   if (e.target.id === "newPropBtn") newPropSheet();
+  if (e.target.id === "importPropBtn") importPropSheet();
 });
 function newLeadSheet() {
   openSheet(`<h1>Novo lead</h1><form id="nlForm" class="stack">
@@ -736,4 +737,45 @@ async function loadInstagram() {
     try { await api("/integrations/instagram/rules", { method: "PUT", body: { enabled: $("#igOn").checked, auto_reply_dm: $("#igAutoDm").checked, rules: rs } }); toast("Respostas do Instagram salvas"); loadInstagram(); } catch (e) { toast(e.message); }
   });
   $("#igTest")?.addEventListener("click", async () => { try { const r = await api("/integrations/instagram/test", { method: "POST" }); toast(`Conectado como @${r.account.username}`); } catch (e) { toast(e.message); } });
+}
+
+
+// ---------------------------------------------------------------- importar imóveis por planilha
+const PROP_TEMPLATE = "codigo;titulo;bairro;tipo;quartos;suites;vagas;area;preco;condominio;iptu;estado;caracteristicas;descricao\n" +
+  "AP-101;Apartamento 3 quartos com varanda;Icaraí;apartamento;3;1;1;95;850000;1200;3000;bom;varanda, elevador, portaria 24h;Sol da manhã, perto da praia\n" +
+  ";Casa em condomínio;Itaipu;casa;4;2;2;220;1.200.000,00;550;;reformado;piscina, quintal;\n";
+function importPropSheet() {
+  openSheet(`<h1>Importar imóveis</h1>
+    <ol class="small">
+      <li>Toque em <b>Baixar modelo</b> e abra no Excel ou no Google Sheets.</li>
+      <li>Apague os 2 exemplos e preencha uma linha por imóvel. <b>Obrigatórios: bairro e preço.</b> O resto é opcional (sem código, o app cria um).</li>
+      <li>Salve como <b>CSV</b>: Excel → <i>Salvar como → CSV</i>; Google Sheets → <i>Arquivo → Fazer download → CSV</i>.</li>
+      <li>Escolha o arquivo abaixo e toque em <b>Importar</b>.</li>
+    </ol>
+    <button class="block" id="dlTemplate" style="width:100%;margin-bottom:12px">⬇ Baixar modelo</button>
+    <form id="ipForm" class="stack"><input type="file" name="file" accept=".csv,text/csv" required>
+      <label class="check"><input type="checkbox" name="publish_all" checked> <span>Já publicar todos na vitrine</span></label>
+      <button class="primary big">Importar</button></form>
+    <p class="small muted">Preço pode estar como 850000, 850.000,00, R$ 850 mil ou 1,2 milhão. Fotos você coloca depois, em ✏️ Editar. Imóveis com código já cadastrado são ignorados.</p>
+    <div id="ipResult"></div>`);
+  $("#dlTemplate").addEventListener("click", () => {
+    const blob = new Blob(["﻿" + PROP_TEMPLATE], { type: "text/csv;charset=utf-8" });
+    const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "modelo-imoveis.csv";
+    document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.parentNode.removeChild(a); }, 500);
+  });
+  $("#ipForm").addEventListener("submit", async (e) => {
+    e.preventDefault(); const f = new FormData(e.target); const file = f.get("file");
+    if (!file || !file.size) return;
+    let text = await file.text();
+    if (text.includes("�")) { // planilha salva em ANSI/Windows-1252 (Excel antigo)
+      text = new TextDecoder("windows-1252").decode(await file.arrayBuffer());
+    }
+    const btn = e.target.querySelector("button"); btn.disabled = true;
+    try {
+      const r = await api("/properties/import", { method: "POST", body: { csv: text, publish_all: !!f.get("publish_all") } });
+      $("#ipResult").innerHTML = `<div class="card"><b>✅ ${r.created} imóvel(is) importado(s)</b>${r.duplicates ? `<br>${r.duplicates} já existiam (ignorados)` : ""}${r.buyers_messages ? `<br>💬 ${r.buyers_messages} mensagem(ns) para clientes compatíveis em “Aprovar”` : ""}${r.errors.length ? `<br><span class="err">${r.errors.map((x) => `Linha ${x.linha}: ${esc(x.erro)}`).join("<br>")}</span>` : ""}</div>`;
+      toast(`${r.created} imóvel(is) importado(s)`); refreshPending();
+    } catch (err) { toast(err.message); }
+    btn.disabled = false;
+  });
 }

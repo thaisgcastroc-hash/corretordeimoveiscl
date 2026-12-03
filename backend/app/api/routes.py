@@ -1398,3 +1398,148 @@ def instagram_test(session: Session = DB, actor=Depends(operator)):
         return {"ok": True, "account": c.me()}
     except instagram.InstagramError as e:
         raise HTTPException(502, str(e))
+
+
+
+# ------------------------------------------------------------------ importação de imóveis por planilha
+class PropImportIn(BaseModel):
+    csv: str = Field(max_length=3_000_000)
+    publish_all: bool = False
+
+
+PROP_HEADERS = {
+    "code": {"codigo", "código", "cod", "ref", "referencia", "referência"},
+    "title": {"titulo", "título", "nome", "imovel", "imóvel", "anuncio", "anúncio"},
+    "neighborhood": {"bairro", "regiao", "região", "localizacao", "localização"},
+    "property_type": {"tipo"},
+    "bedrooms": {"quartos", "dormitorios", "dormitórios", "qts"},
+    "suites": {"suites", "suítes"},
+    "parking": {"vagas", "garagem", "vaga"},
+    "area_m2": {"area", "área", "area m2", "área m²", "area (m2)", "área (m²)", "m2", "m²", "metragem"},
+    "price": {"preco", "preço", "valor", "valor de venda"},
+    "condo_fee": {"condominio", "condomínio", "cond"},
+    "iptu_year": {"iptu", "iptu anual", "iptu/ano"},
+    "condition": {"estado", "conservacao", "conservação"},
+    "features": {"caracteristicas", "características", "diferenciais", "destaques"},
+    "description": {"descricao", "descrição", "observacoes", "observações", "obs"},
+}
+_TYPES = {"apartamento": "apartamento", "apto": "apartamento", "ap": "apartamento", "casa": "casa",
+          "cobertura": "cobertura", "terreno": "terreno", "lote": "terreno", "sala": "sala", "loja": "sala",
+          "sala comercial": "sala", "kitnet": "apartamento", "studio": "apartamento", "flat": "apartamento"}
+_CONDITIONS = {"novo": "novo", "reformado": "reformado", "bom": "bom", "precisa de reforma": "precisa_reforma",
+               "precisa reforma": "precisa_reforma", "para reformar": "precisa_reforma", "otimo": "bom", "ótimo": "bom"}
+
+
+def _plain(s: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFD", (s or "").strip().lower()) if unicodedata.category(c) != "Mn")
+
+
+def parse_money(v: str) -> float | None:
+    """'R$ 850.000,00' | '850000' | '850 mil' | '1,2 milhão' | '1.250.000' → float."""
+    import re
+    t = _plain(v).replace("r$", "").strip()
+    if not t:
+        return None
+    mult = 1
+    if re.search(r"\bmi(lh(ao|oes))?\b|\bmm\b", t):
+        mult = 1_000_000
+    elif re.search(r"\bmil\b|\bk\b", t):
+        mult = 1_000
+    num = re.sub(r"[^0-9,.]", "", t)
+    if not num:
+        return None
+    if "," in num and "." in num:
+        num = num.replace(".", "").replace(",", ".")
+    elif "," in num:
+        num = num.replace(",", ".") if len(num.split(",")[-1]) != 3 else num.replace(",", "")
+    elif num.count(".") > 1 or (num.count(".") == 1 and len(num.split(".")[-1]) == 3 and mult == 1):
+        num = num.replace(".", "")
+    try:
+        return round(float(num) * mult, 2)
+    except ValueError:
+        return None
+
+
+def parse_int(v: str) -> int | None:
+    import re
+    m = re.search(r"\d+", v or "")
+    return int(m.group()) if m else None
+
+
+def _neighborhood(v: str) -> str | None:
+    from ..data.neighborhoods import NEIGHBORHOODS
+    t = _plain(v)
+    if not t:
+        return None
+    for name, info in NEIGHBORHOODS.items():
+        if t in {_plain(name)} | {_plain(a) for a in info.get("aliases", []) if a != "ro"}:
+            return name
+    return v.strip()[:64]
+
+
+@api.post("/properties/import")
+def import_properties(body: PropImportIn, session: Session = DB, actor=Depends(operator)):
+    """Importa imóveis de planilha (CSV do Excel/Google Sheets). Imóvel com código já cadastrado é ignorado."""
+    import csv
+    import io
+    text = body.csv.lstrip("\ufeff")
+    try:
+        dialect = csv.Sniffer().sniff(text[:4000], delimiters=";,\t")
+    except csv.Error:
+        dialect = csv.excel
+    rows = list(csv.reader(io.StringIO(text), dialect))
+    if len(rows) < 2:
+        raise HTTPException(400, "A planilha precisa do cabeçalho e de pelo menos um imóvel")
+    if len(rows) > 2001:
+        raise HTTPException(400, "Máximo de 2.000 imóveis por importação")
+    head = [_plain(h) for h in rows[0]]
+    col = {}
+    for key, names in PROP_HEADERS.items():
+        plain_names = {_plain(n) for n in names}
+        for i, h in enumerate(head):
+            if h in plain_names and key not in col:
+                col[key] = i
+    missing = [k for k in ("neighborhood", "price") if k not in col]
+    if missing:
+        raise HTTPException(400, "Não encontrei as colunas obrigatórias: bairro e preço. Baixe o modelo no app.")
+    get = lambda r, k: (r[col[k]].strip() if k in col and col[k] < len(r) else "")  # noqa: E731
+    created, duplicates, errors = [], 0, []
+    n = (session.scalar(select(func.count()).select_from(Property)) or 0)
+    for line, r in enumerate(rows[1:], start=2):
+        if not any(c.strip() for c in r):
+            continue
+        price, nb = parse_money(get(r, "price")), _neighborhood(get(r, "neighborhood"))
+        if not price or price < 10_000 or not nb:
+            errors.append({"linha": line, "erro": "preço ou bairro inválido"})
+            continue
+        code = get(r, "code").upper()[:20]
+        if code and session.scalar(select(Property.id).where(Property.code == code)):
+            duplicates += 1
+            continue
+        if not code:
+            n += 1
+            while session.scalar(select(Property.id).where(Property.code == f"IMV-{n:03d}")):
+                n += 1
+            code = f"IMV-{n:03d}"
+        ptype = _TYPES.get(_plain(get(r, "property_type")), "apartamento")
+        beds = parse_int(get(r, "bedrooms")) or 0
+        area = parse_money(get(r, "area_m2").replace("m²", "").replace("m2", "")) or 0
+        feats = [f.strip() for f in __import__("re").split(r"[,;/|]", get(r, "features")) if f.strip()][:15]
+        title = get(r, "title") or f"{ptype.capitalize()} {beds} quarto(s) em {nb}"
+        p = Property(code=code, title=title[:300], neighborhood=nb, property_type=ptype, bedrooms=beds,
+                     suites=parse_int(get(r, "suites")) or 0, parking=parse_int(get(r, "parking")) or 0,
+                     area_m2=float(area), price=price, condo_fee=parse_money(get(r, "condo_fee")),
+                     iptu_year=parse_money(get(r, "iptu_year")),
+                     condition=_CONDITIONS.get(_plain(get(r, "condition")), "bom"), features=feats,
+                     description=get(r, "description")[:3000] or None, published=body.publish_all,
+                     availability_confirmed_at=utcnow(), source="importacao_planilha",
+                     price_history=[{"date": utcnow().isoformat(timespec="seconds"), "price": price}])
+        session.add(p)
+        session.flush()
+        created.append(code)
+    scan = property_agent.scan_new_properties(session) if created else {"actions_proposed": 0}
+    audit(session, actor, "properties_imported", created=len(created), duplicates=duplicates, errors=len(errors),
+          published=body.publish_all)
+    return {"created": len(created), "codes": created[:50], "duplicates": duplicates, "errors": errors[:20],
+            "buyers_messages": scan.get("actions_proposed", 0)}

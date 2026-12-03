@@ -6,7 +6,7 @@ O app junta clientes de vários canais, diz quem está mais perto de comprar, cr
 O app mostra no Início uma lista **🚀 Primeiros passos** com o que falta. Ela some quando tudo estiver feito.
 
 1. **Limpe os dados de demonstração:** Mais → Configurações → "Apagar dados fictícios".
-2. **Cadastre seus imóveis:** Mais → Imóveis → "＋ Novo imóvel". Ao salvar, o app procura compradores compatíveis na sua base.
+2. **Cadastre seus imóveis:** Mais → Imóveis → "＋ Novo imóvel". Se forem muitos, use **"⇪ Importar planilha"**: baixe o modelo, preencha (obrigatórios: bairro e preço), salve como CSV e importe. Ao salvar, o app procura compradores compatíveis na sua base.
 3. **Publique os imóveis na vitrine:** em cada imóvel, toque em "Publicar na vitrine". Só os publicados aparecem para o público.
 4. **Traga seus clientes antigos:** Leads → "Importar planilha" (CSV com as colunas nome, telefone, email, consentimento, observacoes). A importação não envia nenhuma mensagem.
 5. **Divulgue os links:** Mais → "Links para captar clientes" → "Compartilhar":
