@@ -83,3 +83,7 @@
 - 154 testes.
 
 - Sessão 5b: opção "Responder directs sozinho" (grátis, API oficial), desligada por padrão; 156 testes.
+
+## 03/12/2026: sessão 6
+- Dados de demonstração não voltam depois de apagados (seed protegido; SEED_ON_START=false).
+- Importação de imóveis por planilha (CSV) com modelo para baixar; 167 testes.
