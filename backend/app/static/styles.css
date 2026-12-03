@@ -1,3 +1,9 @@
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:500;font-display:swap;src:url(/static/fonts/playfair-display-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:italic;font-weight:500;font-display:swap;src:url(/static/fonts/playfair-display-latin-500-italic.woff2) format("woff2")}
+@font-face{font-family:"Playfair Display";font-style:normal;font-weight:700;font-display:swap;src:url(/static/fonts/playfair-display-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:500;font-display:swap;src:url(/static/fonts/montserrat-latin-500-normal.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:700;font-display:swap;src:url(/static/fonts/montserrat-latin-700-normal.woff2) format("woff2")}
+@font-face{font-family:Montserrat;font-style:normal;font-weight:800;font-display:swap;src:url(/static/fonts/montserrat-latin-800-normal.woff2) format("woff2")}
 /* Mobile-first: estilos base para celular; telas largas ajustadas no fim. */
 :root{--bg:#f6f7f9;--surface:#fff;--text:#1d2430;--muted:#6b7584;--border:#e3e6eb;--accent:#0f6e6e;--accent-2:#e6f2f2;--warn:#a15c00;--warn-bg:#fff4e0;--danger:#b42318;--danger-bg:#fdecea;--ok:#1a7f37;--ok-bg:#e8f5ec;--nav-h:64px;--safe-b:env(safe-area-inset-bottom,0px)}
 @media (prefers-color-scheme:dark){:root{--bg:#12161c;--surface:#1a2028;--text:#e6e9ee;--muted:#98a2b3;--border:#2a323d;--accent:#4fb3b3;--accent-2:#1d3333;--warn:#f0b35a;--warn-bg:#3a2c14;--danger:#f97066;--danger-bg:#3b1d1a;--ok:#5bc27a;--ok-bg:#16301f}}
@@ -115,3 +121,9 @@ label.btn{cursor:pointer}
 label.btn{display:flex;align-items:center;justify-content:center;width:100%;min-height:48px;padding:10px 14px;border-radius:12px;border:1px solid var(--border);background:var(--surface);font-weight:600}
 label.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 body.simple #modeBadge:not(.danger){display:none}
+
+.art-canvas{width:100%;height:auto;border-radius:12px;display:block;margin:10px 0;background:var(--accent-2)}
+.art-strip.multi{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:4px}.art-strip.multi .art-canvas{flex:0 0 82%;width:82%;scroll-snap-align:start;margin:10px 0 4px}
+.swatches{display:flex;gap:10px;margin:6px 0 4px}.swatches button{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border:3px solid transparent}
+.swatches button.on{border-color:var(--text)}
+.art .seg{margin-bottom:8px}

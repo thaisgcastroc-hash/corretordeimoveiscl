@@ -39,6 +39,8 @@ O app mostra no Início uma lista **🚀 Primeiros passos** com o que falta. Ela
 
 ## Nos imóveis
 - **Fotos:** em ✏️ Editar → "📷 Adicionar fotos". Pode tirar na hora ou escolher da galeria; o app reduz o tamanho sozinho. A primeira é a capa. Anúncio com foto atrai muito mais.
+- **🎨 Arte do post** (dentro de 📣 Divulgar): o app monta a arte pronta com a foto, o preço, o bairro, os quartos e "Comente QUERO". Escolha feed ou story, o modelo e a cor, e toque em **Baixar** ou **Compartilhar arte**. A legenda já vai copiada.
+- **✨ Arte personalizada com o Claude:** para posts especiais, copie o briefing pronto, baixe as fotos originais, abra o Claude, cole o texto e anexe as fotos.
 - **📣 Divulgar:** gera o texto pronto para Instagram, status do WhatsApp e mensagem para cliente, já com o link do anúncio. No celular, "Compartilhar com foto" abre o Instagram/WhatsApp com a foto de capa (o texto vai copiado para colar na legenda).
 - **Editar:** alterar preço (fica no histórico e, se baixar, o agente avisa os interessados), status (vendido/reservado tira da vitrine), confirmar disponibilidade e dados do anúncio.
 

@@ -87,3 +87,6 @@
 ## 03/12/2026: sessão 6
 - Dados de demonstração não voltam depois de apagados (seed protegido; SEED_ON_START=false).
 - Importação de imóveis por planilha (CSV) com modelo para baixar; 167 testes.
+
+## 03/12/2026: sessão 7
+- Gerador de artes no aparelho (canvas): feed 4:5 e story 9:16, 2 modelos, 5 cores; briefing pronto para arte personalizada no Claude + download das fotos originais.
