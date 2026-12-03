@@ -266,6 +266,96 @@ def settings_seller() -> str:
     return settings.c2s_seller_email
 
 
+def _ig_lead(session: Session, igsid: str, username: str | None) -> tuple[Lead, bool]:
+    lead = session.scalar(select(Lead).where(Lead.instagram_id == igsid))
+    if lead:
+        if username and not lead.instagram_username:
+            lead.instagram_username = username
+        return lead, False
+    name = sanitize_external(username or "Contato do Instagram", 100)
+    lead = Lead(name=f"@{name}" if username else name, source="instagram", instagram_id=igsid,
+                instagram_username=username, consent=True, consent_at=utcnow(),
+                consent_source="Procurou a conta no Instagram (comentário/direct)")
+    session.add(lead)
+    session.flush()
+    audit(session, AGENT, "lead_created", "lead", lead.id, source="instagram", consent=True)
+    return lead, True
+
+
+def ingest_instagram_comment(session: Session, account_id: str, value: dict, base_url: str) -> dict:
+    """Comentário com palavra-chave → lead + direct automático (regra aprovada pela corretora)."""
+    from ..core import state
+    from ..integrations import instagram
+    from ..models import Interaction
+    frm = value.get("from") or {}
+    igsid, comment_id = str(frm.get("id") or ""), str(value.get("comment_id") or value.get("id") or "")
+    text = sanitize_external(value.get("text") or "", 1000)
+    if not igsid or not comment_id or igsid == str(account_id):
+        return {"ignored": "sem autor/comentário ou comentário da própria conta"}
+    if session.scalar(select(Interaction.id).where(Interaction.external_id == f"igc:{comment_id}")):
+        return {"duplicate": True}
+    cfg = state.get(session, "ig_rules")
+    rule = instagram.match_rule(text, cfg.get("rules") or []) if cfg.get("enabled") else None
+    if rule is None:
+        return {"ignored": "sem palavra-chave"}
+    lead, created = _ig_lead(session, igsid, frm.get("username"))
+    session.add(Interaction(lead_id=lead.id, direction="in", channel="instagram", author="lead",
+                            content=f"Comentou no post: {text}", external_id=f"igc:{comment_id}",
+                            flagged_injection=bool(detect_injection(text)),
+                            extracted={"media_id": (value.get("media") or {}).get("id"), "keyword": rule.get("keyword")}))
+    lead.last_inbound_at = lead.last_contact_at = utcnow()
+    if lead.opted_out:
+        return {"lead_id": lead.id, "skipped": "opt-out"}
+    prop = None
+    if rule.get("property_code"):
+        prop = session.scalar(select(Property).where(Property.code == rule["property_code"].upper()))
+        if prop and prop.id not in (lead.interested_property_ids or []):
+            lead.interested_property_ids = list(lead.interested_property_ids or []) + [prop.id]
+    link = f"{base_url}/imoveis" + (f"?c={prop.code}&origem=instagram_comentario" if prop and prop.published
+                                     else "?origem=instagram_comentario")
+    first = (frm.get("username") or "").strip() or "tudo bem"
+    msg = (rule.get("message") or "").replace("{nome}", sanitize_external(first, 60)).replace("{link}", link)
+    a = propose(session, agent=AGENT, action_type="instagram_private_reply", lead=lead,
+                objective=f"Responder no direct quem comentou {rule.get('keyword')}", idem=("igc", comment_id),
+                payload={"comment_id": comment_id, "message": msg, "channel": "instagram", "rule": rule.get("keyword")},
+                priority=80)
+    if a is None:
+        return {"lead_id": lead.id, "duplicate_action": True}
+    from ..core import state as st
+    if not st.kill_switch_active(session) and a.status == "pending_approval":  # Modo 1 (Observador) não envia
+        # o texto foi aprovado pela corretora ao criar a regra: envio imediato (o prazo da Meta é curto)
+        a.status, a.decided_by, a.decided_at = "approved", f"regra:{rule.get('keyword')}", utcnow()
+        a.decision_note = "Regra de palavra-chave configurada pela corretora"
+    if a.status == "approved":
+        from .executor import execute
+        execute(session, a)
+    return {"lead_id": lead.id, "created": created, "action_id": a.id, "status": a.status}
+
+
+def ingest_instagram_message(session: Session, account_id: str, msg: dict) -> dict:
+    """Direct recebido → lead + SDR (resposta proposta pelo canal Instagram, dentro da janela de 24 h)."""
+    from ..models import Interaction
+    sender = str((msg.get("sender") or {}).get("id") or "")
+    m = msg.get("message") or {}
+    mid, text = m.get("mid"), (m.get("text") or "").strip()
+    if not mid:
+        return {"ignored": "sem mensagem"}
+    if m.get("is_echo") or sender == str(account_id):
+        # mensagem enviada pela própria conta (ex.: a corretora respondeu pelo app do Instagram)
+        recipient = str((msg.get("recipient") or {}).get("id") or "")
+        lead = session.scalar(select(Lead).where(Lead.instagram_id == recipient))
+        if lead and text and not session.scalar(select(Interaction.id).where(Interaction.external_id == f"ig:{mid}")):
+            session.add(Interaction(lead_id=lead.id, direction="out", channel="instagram", author="corretora",
+                                    content=text, external_id=f"ig:{mid}"))
+            lead.last_outbound_at = lead.last_contact_at = utcnow()
+        return {"echo": True}
+    if not text:
+        return {"ignored": "mensagem sem texto (foto/áudio)"}
+    lead, _ = _ig_lead(session, sender, None)
+    from .sdr import handle_inbound
+    return handle_inbound(session, lead, text, channel="instagram", external_id=f"ig:{mid}")
+
+
 def ingest_seller(session: Session, data: dict) -> dict:
     """Proprietário que quer vender (página pública "Quer vender seu imóvel?"): vira lead vendedor +
     oportunidade de captação pontuada (quantos compradores da base procuram esse perfil)."""

@@ -193,6 +193,7 @@ async function openLead(id) {
   openSheet(`
     <h1>${esc(l.name)}</h1>
     <div class="meta muted small">${l.is_fictitious ? '<span class="badge warn">fictício</span> ' : ""}${esc(l.phone)} · ${esc(l.email)} · ${esc(l.source)}<br>Consentimento: ${l.consent ? "sim (" + esc(l.consent_source || "") + ")" : "não registrado"}${l.opted_out ? ' · <b class="err">pediu para não ser contatado</b>' : ""}</div>
+    ${l.instagram_username ? `<a class="btn block" href="https://ig.me/m/${encodeURIComponent(l.instagram_username)}" target="_blank" rel="noopener" style="margin-bottom:8px">📸 Abrir direct de @${esc(l.instagram_username)}</a>` : ""}
     ${l.wa_phone ? `<a class="btn primary block" href="${waHref(l.wa_phone)}" target="${WA_TARGET}" rel="noopener" style="margin-bottom:12px">📲 Abrir conversa no WhatsApp</a>` : ""}
     <div class="card"><span class="score t-${l.temperature}">${l.score}/100</span> <b class="t-${l.temperature}">${esc(l.score_breakdown?.label || "")}</b><div class="small">Etapa: <b>${esc(STAGES[l.stage] || l.stage)}</b>${l.lost_reason && l.stage === "oportunidade_perdida" ? ` · motivo: ${esc(l.lost_reason)}` : ""}</div>
       ${l.next_action ? `<div class="small">Próxima ação: <b>${esc(l.next_action)}</b>${l.next_action_due ? " · " + dt(l.next_action_due) : ""}</div>` : ""}
@@ -300,6 +301,7 @@ async function loadRuns() {
 async function loadSettings() {
   const h = await loadStatus();
   loadC2S().catch(() => {});
+  loadInstagram().catch(() => {});
   const isAdmin = ME?.role === "admin";
   $$(".admin-only").forEach((el) => el.classList.toggle("hidden", !isAdmin));
   $("#modes").innerHTML = `<div class="modes">${Object.entries(MODES).map(([k, [n, d]]) => `<label><input type="radio" name="mode" value="${k}" ${+k === h.mode ? "checked" : ""} ${isAdmin ? "" : "disabled"}><span><b>${k}. ${n}</b><br><span class="small muted">${d}</span></span></label>`).join("")}</div><p class="small muted">Sempre pedem aprovação: prospecção, campanhas, preços, descontos, propostas, contratos e exclusão de dados.${isAdmin ? "" : " Somente o administrador altera o modo."}</p>`;
@@ -690,4 +692,47 @@ async function loadC2S() {
     try { const s = await api("/integrations/c2s/sync", { method: "POST" }); toast(s.error ? s.error : `${s.read} lido(s): ${s.created} novo(s), ${s.linked} já existiam.`); refreshPending(); loadC2S(); }
     catch (err) { toast(err.message); e.target.disabled = false; }
   });
+}
+
+
+// ---------------------------------------------------------------- Instagram
+async function loadInstagram() {
+  const c = await api("/integrations/instagram");
+  const props = canOperate() ? await api("/properties?status=disponivel").catch(() => []) : [];
+  const rules = c.rules?.rules || [];
+  const hook = c.webhook_url && c.webhook_url.startsWith("http") ? c.webhook_url : location.origin + "/api/webhooks/instagram";
+  const setup = `<details class="small"><summary>Como conectar (feito uma vez, com a conta da corretora)</summary><ol>
+    <li>Instagram da corretora como conta <b>profissional</b> (Comercial ou Criador).</li>
+    <li>Em <b>developers.facebook.com</b>, criar um app → produto <b>Instagram</b> → “API do Instagram com login do Instagram”.</li>
+    <li>Gerar o <b>token de acesso</b> da conta e anotar o <b>ID da conta</b>; copiar a <b>chave secreta do app do Instagram</b>.</li>
+    <li>Em Webhooks, usar a URL <code>${esc(hook)}</code> e o token de verificação <code>IG_VERIFY_TOKEN</code> (está no Render → Environment); assinar os campos <b>comments</b> e <b>messages</b>.</li>
+    <li>No Render → Environment: <code>IG_ACCESS_TOKEN</code>, <code>IG_ACCOUNT_ID</code>, <code>IG_APP_SECRET</code> e <code>PUBLIC_URL</code> (o endereço do app).</li>
+    <li>Pedir à Meta o acesso <b>avançado</b> às permissões <code>instagram_business_manage_comments</code> e <code>instagram_business_manage_messages</code> (análise do app + verificação da empresa).</li></ol>
+    <p class="muted">Enquanto a Meta não aprova, funciona só com contas que têm função no app (bom para testar).</p></details>`;
+  const status = !c.configured ? `<p class="small">Ainda não conectado.</p>`
+    : `<p class="small">✅ Conectado${c.signature_ready ? "" : ' · <span class="err">falta IG_APP_SECRET (webhooks serão recusados)</span>'}${c.refresh_error ? ` · <span class="err">renovação do token falhou (${esc(c.refresh_error)})</span>` : ""}</p>
+       ${canOperate() ? '<button id="igTest" class="block" style="width:100%;margin-bottom:8px">Testar conexão</button>' : ""}`;
+  const propOpts = (sel) => `<option value="">Qualquer post (vai para a vitrine)</option>` + props.map((p) => `<option value="${esc(p.code)}" ${p.code === sel ? "selected" : ""}>${esc(p.code)} · ${esc(p.neighborhood)}${p.published ? "" : " (não publicado)"}</option>`).join("");
+  const ruleRow = (r) => `<div class="item rule">
+      <input name="keyword" value="${esc(r.keyword || "")}" placeholder="Palavra (ex.: QUERO)" maxlength="30">
+      <select name="property_code" style="margin-top:6px">${propOpts(r.property_code)}</select>
+      <textarea name="message" style="margin-top:6px" placeholder="Mensagem do direct; use {nome} e {link}">${esc(r.message || "")}</textarea>
+      <button class="del-rule" style="margin-top:6px;width:100%">Tirar esta palavra</button></div>`;
+  $("#igBox").innerHTML = `${status}
+    <p class="small">Quem comentar a palavra num post recebe <b>na hora</b> uma mensagem no direct com o link, e vira cliente no app. É o único tipo de mensagem automática que o Instagram permite: só para quem comentou, 1 por comentário, até 7 dias.</p>
+    ${canOperate() ? `<label class="check"><input type="checkbox" id="igOn" ${c.rules?.enabled !== false ? "checked" : ""}> <span>Respostas automáticas ligadas</span></label>
+    <div id="igRules">${rules.map(ruleRow).join("")}</div>
+    <div class="actions-row"><button id="igAdd">＋ Palavra</button><button class="primary" id="igSave">Salvar</button></div>
+    <p class="small muted">Dica de post: “Comente <b>QUERO</b> que te mando fotos e valor no direct.” Ao salvar, você aprova o texto das mensagens automáticas.</p>` : ""}
+    ${setup}`;
+  if (!canOperate()) return;
+  const collect = () => $$("#igRules .rule").map((el) => ({ keyword: el.querySelector('[name="keyword"]').value.trim(), property_code: el.querySelector('[name="property_code"]').value || null, message: el.querySelector('[name="message"]').value }));
+  const bindDel = () => $$(".del-rule").forEach((b) => (b.onclick = () => { const row = b.closest(".rule"); row.parentNode.removeChild(row); }));
+  bindDel();
+  $("#igAdd").addEventListener("click", () => { $("#igRules").insertAdjacentHTML("beforeend", ruleRow({ keyword: "", message: "Oi, {nome}! Aqui estão os detalhes: {link}" })); bindDel(); });
+  $("#igSave").addEventListener("click", async () => {
+    const rs = collect().filter((r) => r.keyword);
+    try { await api("/integrations/instagram/rules", { method: "PUT", body: { enabled: $("#igOn").checked, rules: rs } }); toast("Respostas do Instagram salvas"); loadInstagram(); } catch (e) { toast(e.message); }
+  });
+  $("#igTest")?.addEventListener("click", async () => { try { const r = await api("/integrations/instagram/test", { method: "POST" }); toast(`Conectado como @${r.account.username}`); } catch (e) { toast(e.message); } });
 }

@@ -52,6 +52,13 @@ Não usamos automação não oficial do WhatsApp Web (robôs que leem ou enviam 
 
 Sem a API da Meta, quem envia é a corretora (link `wa.me` com o texto pronto). Por isso, nesse modo **nenhuma mensagem é marcada como enviada automaticamente**, mesmo nos modos 3 e 4. O registro acontece quando ela toca em enviar; o opt-out continua bloqueando a sugestão de novas mensagens.
 
+## Instagram
+- **Só a API oficial** ("Instagram API with Instagram Login"). Nada de robôs ou automação não oficial, que levam a banimento. Nada de mensagem para quem não procurou a conta.
+- **Comentário com palavra-chave:** gera **uma** resposta privada por comentário (regra da Meta, até 7 dias). O texto é aprovado pela corretora ao salvar a regra, e o envio fica auditado como `regra:<palavra>`. A interrupção emergencial retém o envio, e o Modo 1 (Observador) não envia nada.
+- **Directs:** as respostas seguem o fluxo normal de aprovação e só saem dentro da janela de 24 h desde a última mensagem do cliente. Fora dela, ficam bloqueadas.
+- **Webhook:** exige assinatura `X-Hub-Signature-256` com `IG_APP_SECRET`. A verificação usa `IG_VERIFY_TOKEN`, e eventos repetidos são ignorados (pelo id do comentário ou da mensagem).
+- **Token:** o token de longa duração (60 dias) é renovado sozinho no ciclo do despertador.
+
 ## CRM C2S
 - O app só **lê** leads do C2S (`GET /leads`); não altera nada lá. Não cadastra webhook no C2S, porque o C2S aceita um único webhook por token e isso apagaria o da imobiliária.
 - O token fica só no ambiente do servidor (`C2S_TOKEN`). Ele vem de conta master, então dá acesso aos leads da imobiliária; use `C2S_SELLER_EMAIL` para trazer só os leads da corretora.

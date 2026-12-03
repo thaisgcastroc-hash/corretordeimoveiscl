@@ -30,13 +30,23 @@ def _send_message(session: Session, action: Action, lead: Lead, text: str) -> di
     if session.scalar(select(OutboundMessage.id).where(OutboundMessage.action_id == action.id)):
         return {"skipped": "já enviada (idempotência)"}
     integ = get_integrations()
-    mid = integ.whatsapp.send_text(lead.phone, text)
+    if supervisor.message_channel(action, lead) == "instagram":
+        from ..integrations import instagram
+        client = instagram.get_client(session)
+        if client is None:
+            raise RuntimeError("Instagram não configurado (IG_ACCESS_TOKEN / IG_ACCOUNT_ID)")
+        channel, provider, to = "instagram", "instagram", lead.instagram_id
+        mid = client.send_dm(lead.instagram_id, text)
+    else:
+        channel, provider, to = "whatsapp", integ.whatsapp.provider, lead.phone
+        mid = integ.whatsapp.send_text(lead.phone, text)
     now = utcnow()
-    session.add(OutboundMessage(lead_id=lead.id, to=lead.phone, content=text,
-                                content_hash=supervisor.content_hash(text), provider=integ.whatsapp.provider,
+    session.add(OutboundMessage(lead_id=lead.id, channel=channel, to=to, content=text,
+                                content_hash=supervisor.content_hash(text), provider=provider,
                                 provider_message_id=mid, action_id=action.id))
-    session.add(Interaction(lead_id=lead.id, direction="out", channel="whatsapp", content=text, author="agente",
-                            extracted={"action_id": action.id, "provider": integ.whatsapp.provider}))
+    session.add(Interaction(lead_id=lead.id, direction="out", channel=channel, content=text, author="agente",
+                            extracted={"action_id": action.id, "provider": provider}))
+    integ_provider = provider
     if lead.first_response_seconds is None and lead.last_inbound_at:
         lead.first_response_seconds = int((now - lead.last_inbound_at).total_seconds())
     lead.last_outbound_at = now
@@ -44,7 +54,7 @@ def _send_message(session: Session, action: Action, lead: Lead, text: str) -> di
     if lead.stage == "novo_lead":
         pipeline.set_stage(session, lead, "primeiro_contato", evidence=f"Mensagem enviada (ação {action.id})",
                            actor="executor")
-    return {"provider": integ.whatsapp.provider, "message_id": mid}
+    return {"provider": integ_provider, "message_id": mid}
 
 
 def _execute(session: Session, action: Action, lead: Lead | None) -> dict:
@@ -53,6 +63,25 @@ def _execute(session: Session, action: Action, lead: Lead | None) -> dict:
 
     if t in {"reply_inbound", "send_followup", "reactivation_message", "prospecting_first_contact"}:
         return _send_message(session, action, lead, p["message"])
+
+    if t == "instagram_private_reply":
+        from ..integrations import instagram
+        if session.scalar(select(OutboundMessage.id).where(OutboundMessage.action_id == action.id)):
+            return {"skipped": "já enviada (idempotência)"}
+        client = instagram.get_client(session)
+        if client is None:
+            raise RuntimeError("Instagram não configurado")
+        mid = client.private_reply(p["comment_id"], p["message"])
+        now = utcnow()
+        session.add(OutboundMessage(lead_id=lead.id, channel="instagram", to=lead.instagram_id, content=p["message"],
+                                    content_hash=supervisor.content_hash(p["message"]), provider="instagram",
+                                    provider_message_id=mid, action_id=action.id))
+        session.add(Interaction(lead_id=lead.id, direction="out", channel="instagram", content=p["message"],
+                                author="agente", extracted={"action_id": action.id, "private_reply": True}))
+        lead.last_outbound_at = lead.last_contact_at = now
+        if lead.stage == "novo_lead":
+            pipeline.set_stage(session, lead, "primeiro_contato", evidence="Direct enviado ao comentário", actor="executor")
+        return {"provider": "instagram", "message_id": mid}
 
     if t == "notify_new_match":
         res = _send_message(session, action, lead, p["message"])
