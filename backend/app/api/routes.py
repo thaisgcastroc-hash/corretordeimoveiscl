@@ -1371,6 +1371,7 @@ class IGRule(BaseModel):
 
 class IGRulesIn(BaseModel):
     enabled: bool = True
+    auto_reply_dm: bool = False
     rules: list[IGRule] = Field(max_length=20)
 
 
@@ -1380,7 +1381,8 @@ def instagram_rules(body: IGRulesIn, session: Session = DB, actor=Depends(operat
     for r in body.rules:
         if "{link}" not in r.message:
             raise HTTPException(400, f"A mensagem da palavra {r.keyword} precisa ter {{link}}")
-    value = {"enabled": body.enabled, "rules": [r.model_dump() for r in body.rules]}
+    value = {"enabled": body.enabled, "auto_reply_dm": body.auto_reply_dm,
+             "rules": [r.model_dump() for r in body.rules]}
     state.put(session, "ig_rules", value)
     audit(session, actor, "ig_rules_changed", count=len(body.rules), enabled=body.enabled)
     return value

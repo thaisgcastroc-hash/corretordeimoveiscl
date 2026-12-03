@@ -720,7 +720,8 @@ async function loadInstagram() {
       <button class="del-rule" style="margin-top:6px;width:100%">Tirar esta palavra</button></div>`;
   $("#igBox").innerHTML = `${status}
     <p class="small">Quem comentar a palavra num post recebe <b>na hora</b> uma mensagem no direct com o link, e vira cliente no app. É o único tipo de mensagem automática que o Instagram permite: só para quem comentou, 1 por comentário, até 7 dias.</p>
-    ${canOperate() ? `<label class="check"><input type="checkbox" id="igOn" ${c.rules?.enabled !== false ? "checked" : ""}> <span>Respostas automáticas ligadas</span></label>
+    ${canOperate() ? `<label class="check" style="margin-bottom:8px"><input type="checkbox" id="igAutoDm" ${c.rules?.auto_reply_dm ? "checked" : ""}> <span><b>Responder directs sozinho</b>: o agente responde na hora quem mandar mensagem, faz as perguntas de qualificação e envia os imóveis compatíveis com link (grátis, dentro das 24 h do Instagram). Visitas e propostas continuam esperando você.</span></label>
+    <label class="check"><input type="checkbox" id="igOn" ${c.rules?.enabled !== false ? "checked" : ""}> <span>Respostas automáticas a comentários ligadas</span></label>
     <div id="igRules">${rules.map(ruleRow).join("")}</div>
     <div class="actions-row"><button id="igAdd">＋ Palavra</button><button class="primary" id="igSave">Salvar</button></div>
     <p class="small muted">Dica de post: “Comente <b>QUERO</b> que te mando fotos e valor no direct.” Ao salvar, você aprova o texto das mensagens automáticas.</p>` : ""}
@@ -732,7 +733,7 @@ async function loadInstagram() {
   $("#igAdd").addEventListener("click", () => { $("#igRules").insertAdjacentHTML("beforeend", ruleRow({ keyword: "", message: "Oi, {nome}! Aqui estão os detalhes: {link}" })); bindDel(); });
   $("#igSave").addEventListener("click", async () => {
     const rs = collect().filter((r) => r.keyword);
-    try { await api("/integrations/instagram/rules", { method: "PUT", body: { enabled: $("#igOn").checked, rules: rs } }); toast("Respostas do Instagram salvas"); loadInstagram(); } catch (e) { toast(e.message); }
+    try { await api("/integrations/instagram/rules", { method: "PUT", body: { enabled: $("#igOn").checked, auto_reply_dm: $("#igAutoDm").checked, rules: rs } }); toast("Respostas do Instagram salvas"); loadInstagram(); } catch (e) { toast(e.message); }
   });
   $("#igTest")?.addEventListener("click", async () => { try { const r = await api("/integrations/instagram/test", { method: "POST" }); toast(`Conectado como @${r.account.username}`); } catch (e) { toast(e.message); } });
 }

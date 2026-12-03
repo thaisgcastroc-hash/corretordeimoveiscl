@@ -81,3 +81,5 @@
 - Directs entram pelo SDR com canal Instagram; executor envia pela API; guardrails de 24 h.
 - Token de 60 dias renovado no ciclo; webhook com assinatura e dedupe.
 - 154 testes.
+
+- Sessão 5b: opção "Responder directs sozinho" (grátis, API oficial), desligada por padrão; 156 testes.

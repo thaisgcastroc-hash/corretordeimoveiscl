@@ -353,7 +353,42 @@ def ingest_instagram_message(session: Session, account_id: str, msg: dict) -> di
         return {"ignored": "mensagem sem texto (foto/áudio)"}
     lead, _ = _ig_lead(session, sender, None)
     from .sdr import handle_inbound
-    return handle_inbound(session, lead, text, channel="instagram", external_id=f"ig:{mid}")
+    res = handle_inbound(session, lead, text, channel="instagram", external_id=f"ig:{mid}")
+    auto_reply_instagram(session, lead, res)
+    return res
+
+
+def auto_reply_instagram(session: Session, lead: Lead, res: dict) -> list[str]:
+    """Se a corretora ligou "responder directs sozinho", envia na hora a resposta de qualificação
+    (com links dos imóveis compatíveis). Visitas, propostas e casos suspeitos continuam para aprovação."""
+    from ..config import settings
+    from ..core import state
+    from .executor import execute
+    cfg = state.get(session, "ig_rules")
+    if not cfg.get("auto_reply_dm") or state.kill_switch_active(session) or res.get("injection_flags") \
+            or res.get("opt_out") or res.get("duplicate"):
+        return []
+    sent = []
+    for aid in res.get("actions") or []:
+        a = session.get(Action, aid)
+        if not a or a.action_type != "reply_inbound" or (a.payload or {}).get("channel") != "instagram":
+            continue
+        if a.status != "pending_approval" or any("injection" in n for n in (a.risk_notes or [])):
+            continue  # Modo 1 deixa "recorded"; bloqueadas ficam como estão
+        payload = dict(a.payload)
+        links = []
+        for pid in payload.get("property_ids") or []:
+            p = session.get(Property, pid)
+            if p and p.published and settings.public_url:
+                links.append(f"{p.code}: {settings.public_url}/imoveis?c={p.code}&origem=instagram_direct")
+        if links:
+            payload["message"] = payload["message"] + "\nFotos e detalhes:\n" + "\n".join(links)
+            a.payload = payload
+        a.status, a.decided_by, a.decided_at = "approved", "auto:instagram_dm", utcnow()
+        a.decision_note = "Resposta automática de directs ligada pela corretora"
+        execute(session, a)
+        sent.append(a.id)
+    return sent
 
 
 def ingest_seller(session: Session, data: dict) -> dict:

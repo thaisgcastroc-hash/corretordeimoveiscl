@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **154 passed** (≈9 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **154 passed** (≈20 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **156 passed** (≈11 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **156 passed** (≈28 s) |
 
 | Arquivo | Testes |
 |---|---|
@@ -21,7 +21,7 @@
 | `tests/test_crm.py` | 9 |
 | `tests/test_photos.py` | 6 |
 | `tests/test_c2s.py` | 7 |
-| `tests/test_instagram.py` | 9 |
+| `tests/test_instagram.py` | 11 |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -95,7 +95,9 @@ Verificação manual no iPhone emulado, sem erros de console:
   - webhook com assinatura válida e inválida, e verificação do token;
   - regra sem `{link}` é recusada;
   - teste de conexão;
-  - renovação do token.
+  - renovação do token;
+- resposta automática de directs com links dos imóveis compatíveis;
+- resposta automática desligada por padrão, e retida com mensagem suspeita, interrupção emergencial ou Modo 1.
 - **Não testado:** chamadas reais à Meta, porque não há app nem token.
 
 ## Cobertura dos requisitos (seção 20)
