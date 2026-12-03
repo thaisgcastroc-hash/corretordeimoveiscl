@@ -120,6 +120,7 @@ label.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff
 body.simple #modeBadge:not(.danger){display:none}
 
 .art-canvas{width:100%;height:auto;border-radius:12px;display:block;margin:10px 0;background:var(--accent-2)}
+.art-strip.multi{display:flex;gap:10px;overflow-x:auto;scroll-snap-type:x mandatory;-webkit-overflow-scrolling:touch;padding-bottom:4px}.art-strip.multi .art-canvas{flex:0 0 82%;width:82%;scroll-snap-align:start;margin:10px 0 4px}
 .swatches{display:flex;gap:10px;margin:6px 0 4px}.swatches button{width:36px;height:36px;min-height:36px;padding:0;border-radius:50%;border:3px solid transparent}
 .swatches button.on{border-color:var(--text)}
 .art .seg{margin-bottom:8px}
