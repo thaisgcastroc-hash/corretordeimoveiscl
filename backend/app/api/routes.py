@@ -62,6 +62,7 @@ def lead_out(lead: Lead, full: bool = False) -> dict:
          "next_action_due": lead.next_action_due.isoformat() if lead.next_action_due else None,
          "consent": lead.consent, "opted_out": lead.opted_out, "lost_reason": lead.lost_reason,
          "preferences": lead.preferences, "objections": lead.objections, "is_fictitious": lead.is_fictitious,
+         "instagram_username": lead.instagram_username,
          "last_contact_at": lead.last_contact_at.isoformat() if lead.last_contact_at else None,
          "created_at": lead.created_at.isoformat()}
     if full:
@@ -594,6 +595,8 @@ def cron_cycle(session: Session = DB, actor=Depends(require_cron_secret)):
     """Chamado por um agendador externo (ex.: GitHub Actions) em hospedagens gratuitas que dormem.
     Processa a fila e roda um ciclo completo do agente. Respeita o modo e a interrupção emergencial."""
     c2s_stats = None
+    from ..integrations import instagram as _ig
+    _ig.refresh_token_if_needed(session)  # token do Instagram vale 60 dias; renova sozinho
     if settings.c2s_token and not state.kill_switch_active(session):
         with session.begin_nested():
             c2s_stats = hunter.sync_c2s(session)  # leads novos da imobiliária antes do ciclo
@@ -1316,3 +1319,80 @@ def c2s_sync_now(session: Session = DB, actor=Depends(operator)):
     if not settings.c2s_token:
         raise HTTPException(400, "C2S não configurado: adicione C2S_TOKEN no Render (Environment)")
     return hunter.sync_c2s(session)
+
+
+
+# ------------------------------------------------------------------ Instagram (API oficial)
+@public.get("/webhooks/instagram")
+def instagram_verify(request: Request):
+    p = request.query_params
+    if settings.ig_verify_token and p.get("hub.mode") == "subscribe" and \
+            hmac.compare_digest(p.get("hub.verify_token", ""), settings.ig_verify_token):
+        return Response(content=p.get("hub.challenge", ""), media_type="text/plain")
+    raise HTTPException(403)
+
+
+@public.post("/webhooks/instagram")
+async def instagram_webhook(request: Request, session: Session = DB):
+    from ..integrations import instagram
+    body = await request.body()
+    if not instagram.verify_signature(body, request.headers.get("X-Hub-Signature-256")):
+        raise HTTPException(401, "Assinatura inválida")
+    data = await request.json()
+    base = settings.public_url or str(request.base_url).rstrip("/")
+    results = []
+    for entry in data.get("entry", []):
+        acc = str(entry.get("id") or settings.ig_account_id)
+        for ch in entry.get("changes", []):
+            if ch.get("field") in {"comments", "live_comments"}:
+                with session.begin_nested():
+                    results.append(hunter.ingest_instagram_comment(session, acc, ch.get("value") or {}, base))
+        for m in entry.get("messaging", []):
+            with session.begin_nested():
+                results.append(hunter.ingest_instagram_message(session, acc, m))
+    return {"processed": len(results)}
+
+
+@api.get("/integrations/instagram")
+def instagram_status(session: Session = DB):
+    from ..integrations import instagram
+    st = state.get(session, "instagram")
+    return {"configured": instagram.configured(), "signature_ready": bool(settings.ig_app_secret),
+            "verify_ready": bool(settings.ig_verify_token), "refreshed_at": st.get("refreshed_at"),
+            "refresh_error": st.get("refresh_error"), "rules": state.get(session, "ig_rules"),
+            "webhook_url": (settings.public_url or "") + "/api/webhooks/instagram"}
+
+
+class IGRule(BaseModel):
+    keyword: str = Field(min_length=2, max_length=30)
+    property_code: str | None = Field(default=None, max_length=20)
+    message: str = Field(min_length=5, max_length=900)
+
+
+class IGRulesIn(BaseModel):
+    enabled: bool = True
+    rules: list[IGRule] = Field(max_length=20)
+
+
+@api.put("/integrations/instagram/rules")
+def instagram_rules(body: IGRulesIn, session: Session = DB, actor=Depends(operator)):
+    """Salvar a regra é aprovar o texto do direct automático (fica auditado)."""
+    for r in body.rules:
+        if "{link}" not in r.message:
+            raise HTTPException(400, f"A mensagem da palavra {r.keyword} precisa ter {{link}}")
+    value = {"enabled": body.enabled, "rules": [r.model_dump() for r in body.rules]}
+    state.put(session, "ig_rules", value)
+    audit(session, actor, "ig_rules_changed", count=len(body.rules), enabled=body.enabled)
+    return value
+
+
+@api.post("/integrations/instagram/test")
+def instagram_test(session: Session = DB, actor=Depends(operator)):
+    from ..integrations import instagram
+    c = instagram.get_client(session)
+    if c is None:
+        raise HTTPException(400, "Instagram não configurado: adicione IG_ACCESS_TOKEN e IG_ACCOUNT_ID no Render")
+    try:
+        return {"ok": True, "account": c.me()}
+    except instagram.InstagramError as e:
+        raise HTTPException(502, str(e))

@@ -51,7 +51,8 @@ Arquitetura, requisitos, modelo de dados, integrações, custos e critérios de 
 
 ## Integrações de captação
 - ✅ CRM C2S da imobiliária (leitura periódica dos leads; falta só o token)
-- ⏳ Instagram oficial: "comente QUERO" → direct automático, resposta a directs, Lead Ads (exige app Meta + análise)
+- ✅ Instagram oficial: "comente QUERO" → direct automático e resposta a directs (falta a conta/app da Meta e a análise)
+- ⏳ Instagram Lead Ads e resposta pública ao comentário
 - ⏳ WhatsApp Cloud API oficial: resposta automática a quem chama (exige verificação da empresa; mensagens iniciadas pela empresa são cobradas)
 
 ## Fase 5: Otimização ⏳

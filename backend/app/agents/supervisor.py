@@ -66,7 +66,12 @@ def message_guardrails(session: Session, action: Action, lead: Lead | None) -> t
         return "Ação de mensagem sem lead associado", notes
     if lead.opted_out:
         return "Lead solicitou interrupção de contato (opt-out)", notes
-    if not lead.phone:
+    if message_channel(action, lead) == "instagram":
+        if not lead.instagram_id:
+            return "Lead sem conta do Instagram vinculada", notes
+        if not lead.last_inbound_at or lead.last_inbound_at < utcnow() - timedelta(hours=24):
+            return "Fora da janela de 24 h do Instagram (o cliente precisa mandar mensagem antes)", notes
+    elif not lead.phone:
         return "Lead sem telefone autorizado", notes
     if lead.stage == "venda_concluida" and action.action_type in PROACTIVE_TYPES:
         return "Venda concluída — sem follow-up comercial automático", notes
@@ -125,7 +130,8 @@ def review(session: Session, action: Action, lead: Lead | None) -> Action:
     if state.kill_switch_active(session) and final == "execute":
         risk.append("Interrupção emergencial ativa — nenhuma execução automática")
         final = "needs_approval"
-    if final == "execute" and action.action_type in MESSAGE_TYPES and manual_sending():
+    if final == "execute" and action.action_type in MESSAGE_TYPES and manual_sending() \
+            and message_channel(action, lead) == "whatsapp":
         # sem API do WhatsApp quem envia é a corretora: nada pode ser marcado como enviado automaticamente
         final = "needs_approval"
 
@@ -152,8 +158,19 @@ def manual_sending() -> bool:
     return get_integrations().whatsapp.provider == "manual"
 
 
+def message_channel(action: Action, lead: Lead | None) -> str:
+    """Canal da mensagem: Instagram quando a conversa veio de lá (ou o cliente só tem Instagram)."""
+    if (action.payload or {}).get("channel") == "instagram":
+        return "instagram"
+    if lead is not None and not lead.phone and lead.instagram_id:
+        return "instagram"
+    return "whatsapp"
+
+
 def human_sent(action: Action) -> bool:
     """A corretora aprovou e enviou pelo próprio WhatsApp: o envio já aconteceu, só falta registrar."""
+    if (action.payload or {}).get("channel") == "instagram":
+        return False
     return (action.action_type in MESSAGE_TYPES and manual_sending()
             and not (action.decided_by or "auto").startswith("auto"))
 

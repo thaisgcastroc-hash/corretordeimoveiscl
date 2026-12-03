@@ -16,6 +16,12 @@ DEFAULTS: dict = {
     "frequency": {"max_outbound_per_7d": 3, "min_hours_between": 24, "max_unanswered_followups": 3},
     "limits": {"max_actions_per_cycle": 40, "max_executions_per_cycle": 20},
     "c2s_sync": {"last_updated": None, "last_run": None, "last_result": None},
+    "instagram": {"token": None, "refreshed_at": None, "refresh_error": None},
+    # Regras "comente PALAVRA e receba no direct" (configuradas pela corretora = aprovação do texto)
+    "ig_rules": {"enabled": True, "rules": [
+        {"keyword": "QUERO", "property_code": None,
+         "message": "Oi, {nome}! Obrigada pelo interesse 😊 Aqui estão fotos, valores e detalhes: {link}\n"
+                    "Se quiser, me mande seu WhatsApp por aqui que a corretora fala com você."}]},
 }
 
 

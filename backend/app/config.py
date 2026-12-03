@@ -56,6 +56,14 @@ class Settings:
     whatsapp_verify_token: str = field(default_factory=lambda: os.getenv("WHATSAPP_VERIFY_TOKEN", ""))
     whatsapp_app_secret: str = field(default_factory=lambda: os.getenv("WHATSAPP_APP_SECRET", ""))
 
+    # Instagram (API oficial "Instagram API with Instagram Login")
+    ig_access_token: str = field(default_factory=lambda: os.getenv("IG_ACCESS_TOKEN", ""))  # token de longa duração
+    ig_account_id: str = field(default_factory=lambda: os.getenv("IG_ACCOUNT_ID", ""))  # ID da conta profissional
+    ig_app_secret: str = field(default_factory=lambda: os.getenv("IG_APP_SECRET", ""))  # valida a assinatura do webhook
+    ig_verify_token: str = field(default_factory=lambda: os.getenv("IG_VERIFY_TOKEN", ""))
+    ig_api_version: str = field(default_factory=lambda: os.getenv("IG_API_VERSION", "v27.0"))
+    public_url: str = field(default_factory=lambda: os.getenv("PUBLIC_URL", "").rstrip("/"))
+
     # CRM C2S (Contact2Sale) da imobiliária — token gerado numa conta master do C2S
     c2s_token: str = field(default_factory=lambda: os.getenv("C2S_TOKEN", ""))
     c2s_base_url: str = field(default_factory=lambda: os.getenv("C2S_BASE_URL", "https://api.contact2sale.com/integration"))

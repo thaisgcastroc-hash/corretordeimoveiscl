@@ -74,3 +74,10 @@
 - Leitura periódica (não webhook) para não apagar a integração da imobiliária; roda no ciclo do despertador e por botão.
 - Instagram/WhatsApp automáticos: só pelas APIs oficiais (comentário → direct, resposta a quem chama). Robôs não oficiais e mensagens frias recusados (banimento + LGPD).
 - 145 testes.
+
+## 03/12/2026: sessão 5 (Instagram oficial)
+- Docs da Meta lidas: resposta privada a comentário (1 por comentário, até 7 dias) e directs (janela de 24 h); host graph.instagram.com.
+- Regras de palavra-chave configuráveis no app (salvar = aprovar o texto); envio imediato auditado como `regra:<palavra>`.
+- Directs entram pelo SDR com canal Instagram; executor envia pela API; guardrails de 24 h.
+- Token de 60 dias renovado no ciclo; webhook com assinatura e dedupe.
+- 154 testes.

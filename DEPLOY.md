@@ -58,6 +58,13 @@ No Render → serviço → **Environment**, adicione:
 - `C2S_SELLER_EMAIL` (opcional): o e-mail da corretora no C2S, para importar só os leads dela.
 - `C2S_INITIAL_DAYS` (opcional, padrão 7): quantos dias para trás buscar na primeira vez.
 
+### Instagram (opcional)
+Siga o passo a passo que aparece no app em Configurações → Instagram. No Render → **Environment**:
+- `IG_ACCESS_TOKEN`, `IG_ACCOUNT_ID`, `IG_APP_SECRET`: vêm do app criado em developers.facebook.com.
+- `IG_VERIFY_TOKEN`: o Render gera; use o mesmo valor ao configurar o webhook na Meta.
+- `PUBLIC_URL`: o endereço do app, por exemplo `https://imob-niteroi.onrender.com`.
+- URL do webhook na Meta: `PUBLIC_URL/api/webhooks/instagram`, assinando os campos **comments** e **messages**.
+
 ### Dicas para o plano gratuito
 - O app acorda sozinho a cada 30 min no horário comercial, então durante o dia ele normalmente já está acordado ou acorda rápido. À noite e aos domingos, o primeiro acesso leva ~1 min.
 - O WhatsApp (quando ativado) também acorda o app; a Meta reenvia mensagens se a primeira tentativa demorar.

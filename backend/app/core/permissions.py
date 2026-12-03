@@ -34,6 +34,7 @@ EXTERNAL_ROUTINE = {
     "schedule_visit": "Agendar visita",
     "crm_sync": "Sincronizar com CRM externo",
     "handoff_to_broker": "Transferir atendimento para a corretora",
+    "instagram_private_reply": "Direct automático para quem comentou a palavra-chave",
 }
 
 # Ações internas (alteram apenas o estado do sistema; reversíveis e auditadas)

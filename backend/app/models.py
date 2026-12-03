@@ -60,6 +60,8 @@ class Lead(Base):
     opted_out_at: Mapped[datetime | None] = mapped_column(DateTime)
     lost_reason: Mapped[str | None] = mapped_column(String(200))
     external_ref: Mapped[str | None] = mapped_column(String(120), index=True)  # ex.: "c2s:<id>"
+    instagram_id: Mapped[str | None] = mapped_column(String(64), index=True)  # IGSID (escopo da conta)
+    instagram_username: Mapped[str | None] = mapped_column(String(100))
     deal_value: Mapped[float | None] = mapped_column(Float)
     commission_pct: Mapped[float | None] = mapped_column(Float)
     acquisition_cost: Mapped[float | None] = mapped_column(Float)

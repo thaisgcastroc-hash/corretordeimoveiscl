@@ -51,6 +51,12 @@ O app mostra no Início uma lista **🚀 Primeiros passos** com o que falta. Ela
 ## Leads da imobiliária (C2S)
 Com o token configurado (Mais → Configurações → "Leads da imobiliária"), os leads que a imobiliária distribui no C2S entram sozinhos no app. Os novos chegam com a primeira resposta pronta em "Aprovar". Dá para buscar na hora com "🔄 Buscar leads agora".
 
+## Instagram: "comente QUERO e receba no direct"
+Depois de conectado (Mais → Configurações → Instagram), quem comentar a palavra-chave num post recebe na hora uma mensagem no direct com o link do imóvel ou da vitrine, e entra no app como cliente.
+- Dá para criar palavras diferentes por imóvel (ex.: "AP1" leva direto ao anúncio do AP1).
+- Directs que os clientes mandam aparecem no app, e o agente sugere a resposta para você aprovar. O Instagram só deixa responder até 24 h depois da última mensagem do cliente.
+- Dica de post: "Comente **QUERO** que te mando fotos e valor no direct."
+
 ## Modo simples
 Por padrão o app mostra só o essencial: Início, Aprovar, Clientes e Imóveis. Os números completos ficam em "📊 Números do negócio" no Início. Funções técnicas (modo do agente, execuções, mercado) aparecem em Mais → "Mostrar funções avançadas".
 

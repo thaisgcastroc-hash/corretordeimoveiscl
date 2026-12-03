@@ -7,8 +7,8 @@
 
 | Banco | Comando | Resultado |
 |---|---|---|
-| SQLite (memória) | `cd backend && python -m pytest -q` | **145 passed** (≈9 s) |
-| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **145 passed** (≈20 s) |
+| SQLite (memória) | `cd backend && python -m pytest -q` | **154 passed** (≈9 s) |
+| PostgreSQL 16 (local) | `TEST_DATABASE_URL=postgresql+psycopg://postgres@127.0.0.1:5544/imob python -m pytest -q` | **154 passed** (≈20 s) |
 
 | Arquivo | Testes |
 |---|---|
@@ -21,6 +21,7 @@
 | `tests/test_crm.py` | 9 |
 | `tests/test_photos.py` | 6 |
 | `tests/test_c2s.py` | 7 |
+| `tests/test_instagram.py` | 9 |
 
 ## Máquina de oportunidades (sessão 2)
 | Item | Testes |
@@ -78,6 +79,24 @@ Verificação manual no iPhone emulado, sem erros de console:
   - token recusado reportado sem quebrar;
   - mensagem maliciosa vinda do C2S retida.
 - **Não testado:** chamada real à API do C2S, porque não há token.
+
+## Instagram (sessão 5)
+`tests/test_instagram.py` simula a API oficial com o formato documentado pela Meta.
+- **Cobre:**
+  - palavra-chave gera resposta privada com o link certo, por imóvel ou pela vitrine;
+  - lead criado com @usuário;
+  - webhook repetido não reenvia;
+  - comentário sem palavra-chave ou da própria conta é ignorado, e "requero" não casa com "quero";
+  - interrupção emergencial e Modo 1 retêm o envio;
+  - quem pediu opt-out não recebe nada;
+  - direct gera lead e resposta pelo canal Instagram;
+  - fora da janela de 24 h, o envio é bloqueado;
+  - mensagem enviada pela corretora no app do Instagram fica registrada;
+  - webhook com assinatura válida e inválida, e verificação do token;
+  - regra sem `{link}` é recusada;
+  - teste de conexão;
+  - renovação do token.
+- **Não testado:** chamadas reais à Meta, porque não há app nem token.
 
 ## Cobertura dos requisitos (seção 20)
 

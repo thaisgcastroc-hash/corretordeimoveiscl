@@ -102,7 +102,8 @@ def handle_inbound(session: Session, lead: Lead, text: str, *, channel: str = "w
         data_used["matches"] = [{"code": m["code"], "compatibility": m["compatibility"]} for m in ms]
     slot, question = qualification.next_question(lead.preferences, _asked_recently(lead))
     text_out, gen = messaging.reply_qualification(session, lead, question, matches, first_contact)
-    payload = {"message": text_out, "generated_by": gen, "question_slot": slot,
+    payload = {"channel": "instagram" if channel == "instagram" else "whatsapp",
+               "message": text_out, "generated_by": gen, "question_slot": slot,
                "property_ids": [m.id for m in matches]}
     a = propose(session, agent=AGENT, action_type="reply_inbound", lead=lead, run_id=run_id,
                 objective=("Apresentar imóveis compatíveis" if matches else f"Qualificar: {slot or 'confirmar interesse'}"),
